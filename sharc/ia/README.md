@@ -23,6 +23,19 @@ Precisa do PyTorch (só quando `enabled: true`):
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
+Para reaproveitar um modelo já treinado no mesmo cenário (ele fica salvo junto dos resultados):
+
+```yaml
+  ia_path_loss:
+    enabled: true
+    pretrained_dir: '../modelos/S3_P452_BS_ES'   # pasta com ia_path_loss_system.pt
+    train_snapshots: 50                          # só conferem o modelo carregado
+    apply_to: system
+```
+
+Exemplo pronto: `ia_pathloss/cenarios/S3_P452_com_modelo_treinado.yaml`. Se o cenário mudou e o
+modelo não serve mais, ele reprova na verificação e a simulação usa o modelo real.
+
 ## Como funciona
 
 1. **Coleta** (snapshots 1 a `train_snapshots`): o `get_path_loss` de cada modelo é envolvido.
@@ -69,6 +82,7 @@ repositório.
 | `enabled` | `false` | Liga o modo |
 | `train_snapshots` | 1000 | Snapshots com o modelo real (treino + validação) |
 | `validation_fraction` | 0.1 | Fração final dos snapshots de treino usada na validação |
+| `pretrained_dir` | `""` | Pasta com modelos `.pt` de uma execução anterior: nada é treinado, os `train_snapshots` só conferem o modelo carregado (caminho relativo ao YAML) |
 | `apply_to` | `both` | `both`, `imt` ou `system` |
 | `max_train_samples` | 500000 | Amostras guardadas por modelo |
 | `absolute_position` | `false` | Usa x e y absolutos das duas estações como entrada |

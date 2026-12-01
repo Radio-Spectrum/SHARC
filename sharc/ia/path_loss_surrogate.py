@@ -143,6 +143,7 @@ class _ModelWrapper:
         self.t_train = 0.0
         self.t_feat, self.n_feat, self.n_paths_per_call = 0.0, 0, 0.0
         self.ai_time_estimate = None
+        self.pretrained_from = None
         self.epochs = 0
         self.n_train_samples = 0
         self.calls_in_snapshot = 0
@@ -256,28 +257,51 @@ class _ModelWrapper:
         cfg = self.manager.cfg
         X, y, snap = np.concatenate(self.x), np.concatenate(self.y), np.concatenate(self.snap)
         self.x, self.y, self.snap = [], [], []
-        first_val = self.manager.train_snapshots - max(1, math.ceil(cfg.validation_fraction * self.manager.train_snapshots)) + 1
-        val = snap >= first_val
-        fit = ~val
-        if fit.sum() < 100 or val.sum() < 100:
-            self._give_up(f"too few samples to train ({fit.sum()} train, {val.sum()} validation)")
-            return
-        self.standardizer = std = Standardizer(X[fit], y[fit])
-        if std.n_features == 0:
-            # the loss does not depend on any varying feature: a 1-feature constant input
-            std.keep[0] = True
-            std.mean, std.std = X[fit][:, :1].mean(0), np.ones(1)
-        self.flow = ConditionalFlow(std.n_features, hidden=cfg.hidden_units,
-                                    n_splines=cfg.spline_layers, n_bins=cfg.spline_bins)
-        t0 = time.perf_counter()
-        history = train_flow(
-            self.flow, std.cond(X[fit]), std.y(y[fit]), std.cond(X[val]), std.y(y[val]),
-            max_epochs=cfg.max_epochs, patience=cfg.patience, batch_size=cfg.batch_size,
-            learning_rate=cfg.learning_rate, seed=cfg.seed + self.index,
-        )
-        self.t_train = time.perf_counter() - t0
-        self.epochs = len(history)
-        self.n_train_samples = int(fit.sum())
+        if cfg.pretrained_dir:
+            # check a model trained in an earlier run on every collected snapshot
+            first_val = 1
+            val = np.ones(len(y), dtype=bool)
+            model_file = Path(cfg.pretrained_dir) / f"ia_path_loss_{self.name}.pt"
+            if not model_file.exists():
+                self._give_up(f"no pretrained model {model_file}")
+                return
+            saved = torch.load(model_file, weights_only=False)
+            if saved["features"] != self.feature_names:
+                self._give_up(f"the pretrained model uses other features ({saved['features']})")
+                return
+            std = self.standardizer = Standardizer.from_state(saved["standardizer"])
+            conf = saved["config"]
+            self.flow = ConditionalFlow(std.n_features, hidden=conf["hidden_units"],
+                                        n_splines=conf["spline_layers"], n_bins=conf["spline_bins"])
+            self.flow.load_state_dict(saved["state_dict"])
+            self.flow.eval()
+            self.pretrained_from = str(model_file)
+            what = f"loaded {model_file}"
+        else:
+            first_val = self.manager.train_snapshots - max(1, math.ceil(cfg.validation_fraction * self.manager.train_snapshots)) + 1
+            val = snap >= first_val
+            fit = ~val
+            if fit.sum() < 100 or val.sum() < 100:
+                self._give_up(f"too few samples to train ({fit.sum()} train, {val.sum()} validation)")
+                return
+            self.standardizer = std = Standardizer(X[fit], y[fit])
+            if std.n_features == 0:
+                # the loss does not depend on any varying feature: a 1-feature constant input
+                std.keep[0] = True
+                std.mean, std.std = X[fit][:, :1].mean(0), np.ones(1)
+            self.flow = ConditionalFlow(std.n_features, hidden=cfg.hidden_units,
+                                        n_splines=cfg.spline_layers, n_bins=cfg.spline_bins)
+            t0 = time.perf_counter()
+            history = train_flow(
+                self.flow, std.cond(X[fit]), std.y(y[fit]), std.cond(X[val]), std.y(y[val]),
+                max_epochs=cfg.max_epochs, patience=cfg.patience, batch_size=cfg.batch_size,
+                learning_rate=cfg.learning_rate, seed=cfg.seed + self.index,
+            )
+            self.t_train = time.perf_counter() - t0
+            self.epochs = len(history)
+            self.n_train_samples = int(fit.sum())
+            what = (f"trained on {self.n_train_samples} paths in {self.t_train:.0f} s "
+                    f"({self.epochs} epochs)")
 
         gen = torch.Generator().manual_seed(cfg.seed + 7919 * (self.index + 1))
         y_val_gen = std.target(self.flow.sample(std.cond(X[val]), gen))
@@ -286,8 +310,7 @@ class _ModelWrapper:
         passed = self.validation["w1_db"] <= cfg.max_w1_db and worst <= cfg.max_percentile_error_db
         self.validation.update({"max_gate_percentile_error_db": worst, "passed": bool(passed),
                                 "validation_snapshots": [int(first_val), self.manager.train_snapshots]})
-        msg = (f"AI path loss [{self.name}]: trained on {self.n_train_samples} paths in "
-               f"{self.t_train:.0f} s ({self.epochs} epochs); validation W1 = "
+        msg = (f"AI path loss [{self.name}]: {what}; validation W1 = "
                f"{self.validation['w1_db']:.3f} dB, worst percentile error = {worst:.2f} dB")
         # AI time per call: features (measured while collecting) + one draw of a
         # typical call's size (best of 3)
@@ -321,6 +344,7 @@ class _ModelWrapper:
             "features": self.feature_names,
             "used_features": (None if self.standardizer is None else
                               [n for n, k in zip(self.feature_names, self.standardizer.keep) if k]),
+            "pretrained_from": self.pretrained_from,
             "train_samples": self.n_train_samples,
             "epochs": self.epochs,
             "train_time_s": self.t_train,
@@ -343,6 +367,10 @@ class IaPathLoss:
 
     def __init__(self, simulation, cfg):
         self.sim, self.cfg = simulation, cfg
+        if cfg.pretrained_dir and not os.path.isabs(cfg.pretrained_dir):
+            # relative to the parameter file, like the other paths of a scenario
+            base = os.path.dirname(os.path.abspath(getattr(simulation, "parameters_filename", "") or "."))
+            cfg.pretrained_dir = os.path.normpath(os.path.join(base, cfg.pretrained_dir))
         num = simulation.parameters.general.num_snapshots
         self.train_snapshots = int(cfg.train_snapshots)
         self.samples_per_snapshot = max(1, math.ceil(cfg.max_train_samples / self.train_snapshots))

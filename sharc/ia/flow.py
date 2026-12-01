@@ -153,6 +153,15 @@ class Standardizer:
     def target(self, y: torch.Tensor) -> np.ndarray:
         return y.numpy().astype(np.float64) * self.y_std + self.y_mean
 
+    @classmethod
+    def from_state(cls, state):
+        obj = cls.__new__(cls)
+        obj.keep = np.asarray(state["keep"], dtype=bool)
+        obj.mean = np.asarray(state["mean"], dtype=np.float64)
+        obj.std = np.asarray(state["std"], dtype=np.float64)
+        obj.y_mean, obj.y_std = float(state["y_mean"]), float(state["y_std"])
+        return obj
+
     def state(self):
         return {"keep": self.keep.tolist(), "mean": self.mean.tolist(), "std": self.std.tolist(),
                 "y_mean": self.y_mean, "y_std": self.y_std}

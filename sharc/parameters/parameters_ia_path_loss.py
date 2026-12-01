@@ -27,6 +27,11 @@ class ParametersIaPathLoss(ParametersBase):
     # Fraction of the training snapshots held out (the last ones) for early stopping
     # and for the quality check
     validation_fraction: float = 0.1
+    # Folder with models trained in an earlier run (ia_path_loss_imt.pt,
+    # ia_path_loss_system.pt, written next to its results). When set, nothing is
+    # trained: the first train_snapshots run the real models only to check the loaded
+    # models (same quality check), so a small value (e.g. 50) is enough.
+    pretrained_dir: str = ""
     # Which propagation models are replaced: "both", "imt" or "system"
     apply_to: str = "both"
     # Upper bound on the number of training samples kept per propagation model. The

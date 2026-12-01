@@ -80,6 +80,7 @@ class TestFlow(unittest.TestCase):
         y = np.where(los, 20 * d + rng.normal(0, 2, n), 35 * d + rng.normal(0, 4, n))
         X = d[:, None]
         std = Standardizer(X, y)
+        torch.manual_seed(0)  # the initial weights
         flow = ConditionalFlow(1, hidden=32)
         fit, val = slice(0, 36000), slice(36000, None)
         train_flow(flow, std.cond(X[fit]), std.y(y[fit]), std.cond(X[val]), std.y(y[val]),
@@ -127,6 +128,24 @@ class TestIaPathLossSimulation(unittest.TestCase):
             # the results of the AI snapshots are there and finite
             sinr = np.loadtxt(os.path.join(tmp, "out", "imt_dl_sinr.csv"), delimiter=",", skiprows=1)
             self.assertTrue(np.all(np.isfinite(sinr)))
+
+            # second run: load the models saved by the first one instead of training
+            text2 = text.replace(f"{tmp}/out/", f"{tmp}/out2/").replace(
+                "    train_snapshots: 8\n", f"    train_snapshots: 3\n    pretrained_dir: '{tmp}/out'\n")
+            with open(param_file, "w") as f:
+                f.write(text2)
+            model = Model()
+            model.set_param_file(param_file)
+            model.initialize()
+            while not model.is_finished():
+                model.snapshot()
+            model.finalize()
+            with open(os.path.join(tmp, "out2", "ia_path_loss_report.json")) as f:
+                imt2 = json.load(f)["models"]["imt"]
+            self.assertEqual(imt2["mode"], "ai")
+            self.assertTrue(imt2["pretrained_from"].endswith("ia_path_loss_imt.pt"))
+            self.assertEqual(imt2["epochs"], 0)  # nothing trained
+            self.assertEqual(imt2["ai_calls"], 9)
 
 
 if __name__ == "__main__":

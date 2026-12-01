@@ -1,0 +1,87 @@
+{
+ "train_snapshots": 600,
+ "num_snapshots": 2000,
+ "max_w1_db": 0.5,
+ "max_percentile_error_db": 1.0,
+ "models": {
+  "imt": {
+   "mode": "real",
+   "reason": "no path loss was collected",
+   "propagation_model": "PropagationUMa",
+   "features": null,
+   "used_features": null,
+   "train_samples": 0,
+   "epochs": 0,
+   "train_time_s": 0.0,
+   "validation": null,
+   "real_calls": 0,
+   "real_time_per_call_s": null,
+   "ai_time_per_call_estimate_s": null,
+   "ai_calls": 0,
+   "ai_time_per_call_s": null
+  },
+  "system": {
+   "mode": "ai",
+   "reason": "",
+   "propagation_model": "PropagationClearAir",
+   "features": [
+    "log10_d3d",
+    "log10_d2d",
+    "elevation_deg",
+    "height_a",
+    "height_b",
+    "indoor_a",
+    "indoor_b",
+    "gain_a",
+    "gain_b"
+   ],
+   "used_features": [
+    "log10_d3d",
+    "log10_d2d",
+    "elevation_deg",
+    "gain_b"
+   ],
+   "train_samples": 30780,
+   "epochs": 74,
+   "train_time_s": 30.08366225699865,
+   "validation": {
+    "n": 3420,
+    "w1_db": 0.2240779210770648,
+    "ks": 0.02017543859649118,
+    "mean_error_db": -0.045425841379312715,
+    "p0.1_error_db": 0.26781798411340674,
+    "p1_error_db": -0.3676261285837086,
+    "p5_error_db": -0.18560800964411328,
+    "p50_error_db": 0.13254543779936512,
+    "p95_error_db": 0.1414274582899111,
+    "p99_error_db": -0.3639273939215286,
+    "p99.9_error_db": -2.533815044052858,
+    "max_gate_percentile_error_db": 0.3676261285837086,
+    "passed": true,
+    "validation_snapshots": [
+     541,
+     600
+    ]
+   },
+   "real_calls": 600,
+   "real_time_per_call_s": 0.09277847831985127,
+   "ai_time_per_call_estimate_s": 0.002222322257039195,
+   "ai_calls": 1400,
+   "ai_time_per_call_s": 0.0034671109758346572,
+   "estimated_time_saved_s": 94.9522520246246,
+   "audit": {
+    "n": 3990,
+    "w1_db": 0.17315511405467987,
+    "ks": 0.011278195488721887,
+    "mean_error_db": -0.022064208984375,
+    "p0.1_error_db": -2.2905040359497093,
+    "p1_error_db": -0.5904443359374909,
+    "p5_error_db": 0.18947219848632812,
+    "p50_error_db": 0.02225494384765625,
+    "p95_error_db": -0.6129066467285043,
+    "p99_error_db": -0.4395953369140386,
+    "p99.9_error_db": -0.976152694702165
+   }
+  }
+ }
+}

@@ -7,7 +7,7 @@ general:
   enable_adjacent_channel: false
   seed: 101
   overwrite_output: true
-  output_dir: 'ia_pathloss/saida/sharc_out/'
+  output_dir: '../ia_pathloss/saida/sharc_out/'
   output_dir_prefix: s2_umi
 imt:
   minimum_separation_distance_bs_ue: 35

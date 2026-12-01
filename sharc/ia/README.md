@@ -43,10 +43,11 @@ modelo não serve mais, ele reprova na verificação e a simulação usa o model
    log₁₀ da distância 3D e 2D, a elevação, as alturas, os flags de indoor, os ganhos de antena
    (quando o modelo usa ganhos, como no P.452 e no P.619) e, opcionalmente, x e y absolutos.
    Entradas constantes são descartadas. A coleta é subamostrada até `max_train_samples`.
-2. **Treino** (início do snapshot `train_snapshots + 1`): máxima verossimilhança, com parada
-   antecipada nos últimos `validation_fraction` dos snapshots de treino.
-3. **Verificação**, nesses mesmos snapshots de validação: W₁ ≤ `max_w1_db` e erro dos
-   percentis 1/5/50/95/99 ≤ `max_percentile_error_db`. Com `only_if_faster: true` (padrão), a IA
+2. **Treino** (início do snapshot `train_snapshots + 1`): `ensemble_size` fluxos por máxima
+   verossimilhança, com parada antecipada nos últimos `validation_fraction` dos snapshots de
+   treino. A primeira metade desses snapshots calibra o nível médio (`bias_correction`).
+3. **Verificação**, na segunda metade dos snapshots de validação: W₁ ≤ `max_w1_db` e erro dos
+   percentis 1/5/50/95/99 ≤ `max_percentile_error_db` mais 2 erros-padrão de amostragem. Com `only_if_faster: true` (padrão), a IA
    também precisa ser mais rápida que o modelo real por chamada. Se reprovar, a simulação
    continua com o modelo real, sem erro.
 4. **Geração**: o path loss é sorteado pela IA com semente derivada da semente do snapshot, o
@@ -61,6 +62,15 @@ três matrizes) ficam com o modelo real automaticamente.
   entradas usadas, as amostras e o tempo de treino, as medidas de validação, as medidas da
   auditoria, o tempo por chamada (real e IA) e o tempo economizado estimado.
 - `ia_path_loss_imt.pt` e `ia_path_loss_system.pt`: modelos treinados (`save_models: true`).
+
+## Terreno real por enlace (P.452)
+
+`single_earth_station.param_p452.per_link_terrain: true` faz o P.452 usar, a cada snapshot, o
+perfil de relevo real de cada enlace, lido de `profile_raster` (GeoTIFF em graus, por exemplo
+gerado por `sharc.propagation.real_terrain.download_terrain`). As coordenadas das estações vêm
+do sistema do simulador em torno de `imt.topology.central_latitude/longitude`. Para a IA
+aprender o efeito do relevo, use `absolute_position: true` (com as entradas de Fourier) e
+`hidden_units: 128`. Exemplo: `ia_pathloss/cenarios/S4_P452_terreno_real.yaml`.
 
 ## Quando vale a pena
 
@@ -86,8 +96,11 @@ repositório.
 | `apply_to` | `both` | `both`, `imt` ou `system` |
 | `max_train_samples` | 500000 | Amostras guardadas por modelo |
 | `absolute_position` | `false` | Usa x e y absolutos das duas estações como entrada |
+| `position_fourier_periods_km` | `"48,24,12,6"` | Com `absolute_position`: períodos [km] dos senos e cossenos da posição de cada estação (resolução espacial do mapa de perdas). `""` usa só x, y |
+| `ensemble_size` | 3 | Quantos fluxos (sementes diferentes) treinar; cada sorteio vem de um deles |
+| `bias_correction` | `true` | Corrige o nível médio com metade da validação (só se o desvio for maior que 2 erros-padrão); a outra metade faz a verificação |
 | `max_w1_db` | 0.5 | Limite de W₁ na validação [dB] |
-| `max_percentile_error_db` | 1.0 | Limite do erro de percentil na validação [dB] |
+| `max_percentile_error_db` | 1.0 | Limite do erro de percentil na validação [dB], somado a 2 erros-padrão do percentil (ruído de amostragem, por bootstrap) |
 | `only_if_faster` | `true` | Só usa a IA se ela for mais rápida que o modelo real |
 | `audit_every` | 0 | A cada N snapshots de IA, roda o modelo real para medir o erro (0 desliga) |
 | `hidden_units`, `spline_layers`, `spline_bins` | 64, 2, 8 | Tamanho do modelo |

@@ -90,6 +90,70 @@ class TestFlow(unittest.TestCase):
 
 
 @unittest.skipIf(torch is None, "PyTorch is not installed")
+class TestEnsembleAndBias(unittest.TestCase):
+
+    def test_ensemble_mixes_members(self):
+        from sharc.ia.flow import ConditionalFlow, EnsembleFlow
+        a, b = ConditionalFlow(1), ConditionalFlow(1)
+        with torch.no_grad():  # member a draws around -5, member b around +5
+            a.net[-1].bias[0], b.net[-1].bias[0] = -5.0, 5.0
+            a.net[-1].bias[1] = b.net[-1].bias[1] = -3.0
+        ens = EnsembleFlow([a, b])
+        s = ens.sample(torch.zeros(20000, 1), torch.Generator().manual_seed(0)).numpy()
+        self.assertAlmostEqual(np.mean(s < 0), 0.5, delta=0.02)
+        lp = ens.log_prob(torch.tensor([-5.0, 5.0]), torch.zeros(2, 1))
+        self.assertAlmostEqual(float(lp[0]), float(lp[1]), places=4)
+
+    def test_bias_correction_removes_a_shift_and_ignores_noise(self):
+        from sharc.ia.flow import ConditionalFlow, Standardizer
+        from sharc.ia.path_loss_surrogate import BiasCorrection
+        rng = np.random.default_rng(0)
+        X = rng.uniform(0, 1, (60000, 1))
+        y = rng.normal(0, 1, 60000)
+        std = Standardizer(X, y)
+        flow = ConditionalFlow(1)  # zero last layer: draws N(0, 1) in standardized units
+        shifted = BiasCorrection.fit(flow, std, X, y + 0.5)
+        self.assertAlmostEqual(float(np.mean(shifted.shift)), 0.5, delta=0.05)
+        same = BiasCorrection.fit(flow, std, X[:3000], y[:3000])
+        self.assertTrue(np.all(same.shift == 0.0))  # nothing significant to correct
+
+
+class TestPerLinkTerrain(unittest.TestCase):
+    """param_p452.per_link_terrain reads the real profile of every path."""
+
+    def _run(self, tmp, heights):
+        import rasterio
+        from rasterio.transform import from_bounds
+        from sharc.parameters.parameters import Parameters
+        from sharc.simulation_downlink import SimulationDownlink
+        raster = os.path.join(tmp, f"terrain_{int(heights.max())}.tif")
+        with rasterio.open(raster, "w", driver="GTiff", height=heights.shape[0], width=heights.shape[1],
+                           count=1, dtype="float32", crs="EPSG:4326",
+                           transform=from_bounds(-38.85, -4.15, -38.20, -3.65, heights.shape[1],
+                                                 heights.shape[0])) as dst:
+            dst.write(heights.astype("float32"), 1)
+        p = Parameters()
+        p.set_file_name(os.path.join(REPO, "ia_pathloss", "cenarios", "S4_P452_terreno_real.yaml"))
+        p.read_params()
+        p.single_earth_station.param_p452.profile_raster = raster
+        p.general.output_dir = tmp + "/out/"
+        sim = SimulationDownlink(p, p.file_name)
+        sim.initialize()
+        sim.snapshot(write_to_file=False, snapshot_number=1, seed=12345)
+        return np.asarray(sim.imt_system_path_loss, dtype=float)
+
+    def test_a_ridge_adds_loss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            flat = self._run(tmp, np.zeros((200, 260)))
+            ridge = np.zeros((200, 260))
+            ridge[:, 120:140] = 600.0  # a north-south wall west of the earth station
+            walled = self._run(tmp, ridge)
+        self.assertEqual(flat.shape, walled.shape)
+        self.assertTrue(np.all(np.isfinite(flat)) and np.all(np.isfinite(walled)))
+        self.assertGreater(float(np.mean(walled - flat)), 3.0)
+
+
+@unittest.skipIf(torch is None, "PyTorch is not installed")
 class TestIaPathLossSimulation(unittest.TestCase):
 
     def test_end_to_end(self):

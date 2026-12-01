@@ -41,6 +41,11 @@ class ParametersIaPathLoss(ParametersBase):
     # database scenarios, where the loss depends on where the path is, not only on
     # its length)
     absolute_position: bool = False
+    # With absolute_position: periods [km] of the sin/cos encodings of each station's
+    # position (spatial resolution of the learned loss map). "" uses x, y only. With
+    # real terrain around an earth station, 48-6 km brought the per-place error from
+    # 2.1 dB (x, y only) to 0.86 dB; use hidden_units: 128 with it.
+    position_fourier_periods_km: str = "48,24,12,6"
 
     # Quality check on the validation snapshots. If the trained model fails it, the
     # simulation keeps the real propagation model for the rest of the run.
@@ -60,6 +65,13 @@ class ParametersIaPathLoss(ParametersBase):
     audit_every: int = 0
 
     # Model and training
+    # Number of flows trained with different seeds; each draw comes from one of them
+    # at random. Reduces the small bias of the mean level of a single flow (each
+    # extra member adds one training time).
+    ensemble_size: int = 3
+    # Correct the mean level of the AI with half of the validation snapshots (the
+    # other half checks the corrected model). Removed a -0.23 dB bias on UMi.
+    bias_correction: bool = True
     hidden_units: int = 64
     spline_layers: int = 2
     spline_bins: int = 8
@@ -83,11 +95,17 @@ class ParametersIaPathLoss(ParametersBase):
             raise ValueError(f"{ctx}.validation_fraction must be in (0, 1)")
         if self.apply_to not in ("both", "imt", "system"):
             raise ValueError(f"{ctx}.apply_to must be 'both', 'imt' or 'system'")
-        for name in ("max_train_samples", "hidden_units", "spline_layers", "spline_bins",
+        for name in ("max_train_samples", "ensemble_size", "hidden_units", "spline_layers", "spline_bins",
                      "max_epochs", "patience", "batch_size"):
             value = getattr(self, name)
             if not isinstance(value, int) or value < 1:
                 raise ValueError(f"{ctx}.{name} must be a positive integer")
+        try:
+            periods = [float(v) for v in str(self.position_fourier_periods_km).replace(";", ",").split(",") if v.strip()]
+        except ValueError as exc:
+            raise ValueError(f"{ctx}.position_fourier_periods_km must be numbers separated by commas") from exc
+        if any(p <= 0 for p in periods):
+            raise ValueError(f"{ctx}.position_fourier_periods_km must be positive")
         if not isinstance(self.audit_every, int) or self.audit_every < 0:
             raise ValueError(f"{ctx}.audit_every must be an integer >= 0")
         for name in ("max_w1_db", "max_percentile_error_db", "learning_rate"):

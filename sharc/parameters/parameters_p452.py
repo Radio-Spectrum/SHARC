@@ -65,6 +65,12 @@ class ParametersP452(ParametersBase):
     # 3 = B sea). When set, the zones, the fraction over sea and Dct/Dcr come
     # from the profile; otherwise the path is A2 and Dct/Dcr are used.
     zone_raster: str = ""
+    # Real terrain of every path at every snapshot: the profile between the two
+    # stations is sampled from profile_raster (GeoTIFF in geographic degrees,
+    # e.g. from real_terrain.download_terrain), every profile_step_m (100 m if 0).
+    # The stations' latitude/longitude come from the simulator coordinates around
+    # imt.topology.central_latitude/longitude. Hte/Hre stay heights above ground.
+    per_link_terrain: bool = False
     # Synthetic terrain profiles of RadiAlti_simulation, not available here.
     # Accepted so that those parameter files load; only allowed (and then
     # unused) together with override_from_db.
@@ -88,6 +94,11 @@ class ParametersP452(ParametersBase):
         if isinstance(self.profile_step_m, bool) or not isinstance(self.profile_step_m, (int, float)) \
                 or self.profile_step_m < 0:
             raise ValueError(f"{ctx}.profile_step_m must be a non-negative number")
+        if self.per_link_terrain:
+            if not self.profile_raster:
+                raise ValueError(f"{ctx}.per_link_terrain needs {ctx}.profile_raster")
+            if self.override_from_db:
+                raise ValueError(f"{ctx}.per_link_terrain and override_from_db exclude each other")
         if self.is_terrain and not self.override_from_db:
             raise NotImplementedError(
                 f"{ctx}.is_terrain: the synthetic terrain profiles of RadiAlti_simulation are not "
@@ -115,3 +126,6 @@ class ParametersP452(ParametersBase):
         self.polarization = param.polarization
         self.clutter_loss = param.clutter_loss
         self.clutter_type = param.clutter_type
+        self.per_link_terrain = getattr(param, "per_link_terrain", False)
+        self.profile_raster = getattr(param, "profile_raster", "")
+        self.profile_step_m = getattr(param, "profile_step_m", 0.0)

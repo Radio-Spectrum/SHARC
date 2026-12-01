@@ -129,6 +129,37 @@ class ConditionalFlow(nn.Module):
         return z * torch.exp(log_s) + mu
 
 
+class EnsembleFlow(nn.Module):
+    """Equal-weight mixture of flows trained with different seeds.
+
+    Each draw comes from one member picked at random, so the members' small
+    independent errors in the mean level average out; the density is the mixture.
+    """
+
+    def __init__(self, members):
+        super().__init__()
+        self.members = nn.ModuleList(members)
+
+    def log_prob(self, y, c):
+        lp = torch.stack([m.log_prob(y, c) for m in self.members])
+        return torch.logsumexp(lp, 0) - math.log(len(self.members))
+
+    def cdf(self, y, c):
+        return torch.stack([m.cdf(y, c) for m in self.members]).mean(0)
+
+    @torch.no_grad()
+    def sample(self, c, generator=None):
+        if len(self.members) == 1:
+            return self.members[0].sample(c, generator)
+        pick = torch.randint(len(self.members), (c.shape[0],), generator=generator)
+        out = torch.empty(c.shape[0])
+        for i, m in enumerate(self.members):
+            sel = pick == i
+            if sel.any():
+                out[sel] = m.sample(c[sel], generator)
+        return out
+
+
 class Standardizer:
     """Standardizes the features (dropping constant ones) and the target."""
 

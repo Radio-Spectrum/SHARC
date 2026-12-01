@@ -57,6 +57,47 @@ def compare(generated: np.ndarray, reference: np.ndarray) -> dict:
     return out
 
 
+class BiasCorrection:
+    """Per-band correction of the mean level, fitted on held-out snapshots.
+
+    Flows trained by maximum likelihood can end with a small shift of the mean level
+    (tenths of a dB) that the likelihood barely sees and that all seeds share. The
+    correction is the mean of (real - generated) in bands of the first feature
+    (log10 of the 3D distance), from several draws on calibration paths.
+    """
+
+    def __init__(self, edges, shift):
+        self.edges, self.shift = np.asarray(edges), np.asarray(shift)
+
+    @classmethod
+    def fit(cls, flow, std, X, y, n_bands=10, draws=4, seed=0, min_per_band=20000):
+        """Bands with at least min_per_band paths each (a single band below that):
+        with a spread of ~13 dB, 20 000 paths give a standard error of ~0.1 dB."""
+        import torch
+        n_bands = int(max(1, min(n_bands, len(y) // min_per_band)))
+        g = torch.Generator().manual_seed(seed)
+        c = std.cond(X)
+        gen = np.mean([std.target(flow.sample(c, g)) for _ in range(draws)], axis=0)
+        key = X[:, 0]
+        edges = np.unique(np.quantile(key, np.linspace(0, 1, n_bands + 1)))
+        band = np.clip(np.searchsorted(edges, key, side="right") - 1, 0, len(edges) - 2)
+        shift = []
+        for b in range(len(edges) - 1):
+            diff = (y - gen)[band == b]
+            m = float(diff.mean()) if len(diff) else 0.0
+            se = float(diff.std() / np.sqrt(max(1, len(diff)))) if len(diff) > 1 else np.inf
+            # only shifts the calibration set can tell apart from its own noise
+            shift.append(m if abs(m) > 2 * se else 0.0)
+        return cls(edges, np.array(shift))
+
+    def __call__(self, X, values):
+        band = np.clip(np.searchsorted(self.edges, X[:, 0], side="right") - 1, 0, len(self.shift) - 1)
+        return values + self.shift[band]
+
+    def state(self):
+        return {"edges": self.edges.tolist(), "shift": self.shift.tolist()}
+
+
 def _wrap_around_distances(path, params):
     """2D and 3D distances as the UMa/UMi models compute them (wrap-around included)."""
     a, b = path.sta_a, path.sta_b
@@ -73,7 +114,27 @@ def _wrap_around_distances(path, params):
     return a.geom.get_local_distance_to(b.geom), a.geom.get_3d_distance_to(b.geom)
 
 
-def path_features(path, params, sta_a_gains, sta_b_gains, use_gains, absolute):
+def fourier_features(x_km, y_km, periods_km, tag):
+    """sin/cos of the position along 4 directions, for each period (spatial resolution).
+
+    Lets a small network represent losses that change with the place (terrain), as
+    in random Fourier features / positional encodings.
+    """
+    names, feats = [], []
+    dirs = {"x": x_km, "y": y_km, "xy": (x_km + y_km) / np.sqrt(2), "x-y": (x_km - y_km) / np.sqrt(2)}
+    for p in periods_km:
+        for dn, a in dirs.items():
+            names += [f"sin_{dn}_{tag}_{p:g}km", f"cos_{dn}_{tag}_{p:g}km"]
+            feats += [np.sin(2 * np.pi * a / p), np.cos(2 * np.pi * a / p)]
+    return names, feats
+
+
+def parse_periods(text):
+    """'48, 24, 12, 6' -> [48.0, 24.0, 12.0, 6.0] (empty string -> [])."""
+    return [float(v) for v in str(text).replace(";", ",").split(",") if v.strip()]
+
+
+def path_features(path, params, sta_a_gains, sta_b_gains, use_gains, absolute, periods_km=()):
     """Features of every (station a, station b) pair, each shaped (n_a, n_b[, k]).
 
     Returns (names, list of arrays). Gains, when used, may carry a beam axis.
@@ -98,10 +159,15 @@ def path_features(path, params, sta_a_gains, sta_b_gains, use_gains, absolute):
     ]
     if absolute:
         names += ["x_a", "y_a", "x_b", "y_b"]
-        feats += [ones * np.asarray(a.geom.x_global, dtype=np.float64)[:, None],
-                  ones * np.asarray(a.geom.y_global, dtype=np.float64)[:, None],
-                  ones * np.asarray(b.geom.x_global, dtype=np.float64)[None, :],
-                  ones * np.asarray(b.geom.y_global, dtype=np.float64)[None, :]]
+        xa = ones * np.asarray(a.geom.x_global, dtype=np.float64)[:, None]
+        ya = ones * np.asarray(a.geom.y_global, dtype=np.float64)[:, None]
+        xb = ones * np.asarray(b.geom.x_global, dtype=np.float64)[None, :]
+        yb = ones * np.asarray(b.geom.y_global, dtype=np.float64)[None, :]
+        feats += [xa, ya, xb, yb]
+        for tag, (xs, ys) in (("a", (xa, ya)), ("b", (xb, yb))):
+            n_f, f_f = fourier_features(xs / 1e3, ys / 1e3, periods_km, tag)
+            names += n_f
+            feats += f_f
     if use_gains and sta_a_gains is not None and sta_b_gains is not None:
         names += ["gain_a", "gain_b"]
         feats += [np.asarray(sta_a_gains, dtype=np.float64),
@@ -144,6 +210,7 @@ class _ModelWrapper:
         self.t_feat, self.n_feat, self.n_paths_per_call = 0.0, 0, 0.0
         self.ai_time_estimate = None
         self.pretrained_from = None
+        self.bias = None
         self.epochs = 0
         self.n_train_samples = 0
         self.calls_in_snapshot = 0
@@ -193,6 +260,7 @@ class _ModelWrapper:
             path, params, sta_a_gains, sta_b_gains,
             use_gains=getattr(self.prop, "needs_antenna_gains", False),
             absolute=self.manager.cfg.absolute_position,
+            periods_km=self.manager.periods_km,
         )
         return names, _stack(feats, shape)
 
@@ -241,13 +309,20 @@ class _ModelWrapper:
         if mask.any():
             gen = torch.Generator().manual_seed(self.manager.draw_seed(self.index, self.calls_in_snapshot))
             y = self.flow.sample(self.standardizer.cond(X[mask]), gen)
-            out[mask] = self.standardizer.target(y)
+            out[mask] = self._apply_bias(X[mask], self.standardizer.target(y))
         return out
+
+    def _apply_bias(self, X, values):
+        return values if self.bias is None else self.bias(X, values)
+
+    def _draw(self, X, generator):
+        """One draw of the loss for each row of features (bias correction included)."""
+        return self._apply_bias(X, self.standardizer.target(self.flow.sample(self.standardizer.cond(X), generator)))
 
     # --------------------------------------------------------------- training
     def train(self):
         import torch
-        from sharc.ia.flow import ConditionalFlow, Standardizer, train_flow
+        from sharc.ia.flow import ConditionalFlow, EnsembleFlow, Standardizer, train_flow
 
         if self.mode != "collect":
             return
@@ -271,11 +346,22 @@ class _ModelWrapper:
                 return
             std = self.standardizer = Standardizer.from_state(saved["standardizer"])
             conf = saved["config"]
-            self.flow = ConditionalFlow(std.n_features, hidden=conf["hidden_units"],
-                                        n_splines=conf["spline_layers"], n_bins=conf["spline_bins"])
-            self.flow.load_state_dict(saved["state_dict"])
+
+            def member():
+                return ConditionalFlow(std.n_features, hidden=conf["hidden_units"],
+                                       n_splines=conf["spline_layers"], n_bins=conf["spline_bins"])
+            if "ensemble_size" in conf:
+                self.flow = EnsembleFlow([member() for _ in range(conf["ensemble_size"])])
+                self.flow.load_state_dict(saved["state_dict"])
+            else:  # saved before ensembles existed: a single flow
+                single = member()
+                single.load_state_dict(saved["state_dict"])
+                self.flow = EnsembleFlow([single])
             self.flow.eval()
             self.pretrained_from = str(model_file)
+            if saved.get("bias_correction"):
+                b = saved["bias_correction"]
+                self.bias = BiasCorrection(b["edges"], b["shift"])
             what = f"loaded {model_file}"
         else:
             first_val = self.manager.train_snapshots - max(1, math.ceil(cfg.validation_fraction * self.manager.train_snapshots)) + 1
@@ -289,26 +375,57 @@ class _ModelWrapper:
                 # the loss does not depend on any varying feature: a 1-feature constant input
                 std.keep[0] = True
                 std.mean, std.std = X[fit][:, :1].mean(0), np.ones(1)
-            self.flow = ConditionalFlow(std.n_features, hidden=cfg.hidden_units,
-                                        n_splines=cfg.spline_layers, n_bins=cfg.spline_bins)
+            c_fit, y_fit, c_val, y_val = std.cond(X[fit]), std.y(y[fit]), std.cond(X[val]), std.y(y[val])
+            members = []
             t0 = time.perf_counter()
-            history = train_flow(
-                self.flow, std.cond(X[fit]), std.y(y[fit]), std.cond(X[val]), std.y(y[val]),
-                max_epochs=cfg.max_epochs, patience=cfg.patience, batch_size=cfg.batch_size,
-                learning_rate=cfg.learning_rate, seed=cfg.seed + self.index,
-            )
+            self.epochs = 0
+            for m in range(cfg.ensemble_size):
+                seed = cfg.seed + self.index + 1000 * m
+                torch.manual_seed(seed)  # initial weights
+                flow = ConditionalFlow(std.n_features, hidden=cfg.hidden_units,
+                                       n_splines=cfg.spline_layers, n_bins=cfg.spline_bins)
+                history = train_flow(
+                    flow, c_fit, y_fit, c_val, y_val,
+                    max_epochs=cfg.max_epochs, patience=cfg.patience, batch_size=cfg.batch_size,
+                    learning_rate=cfg.learning_rate, seed=seed,
+                )
+                self.epochs += len(history)
+                members.append(flow)
+            self.flow = EnsembleFlow(members)
             self.t_train = time.perf_counter() - t0
-            self.epochs = len(history)
             self.n_train_samples = int(fit.sum())
-            what = (f"trained on {self.n_train_samples} paths in {self.t_train:.0f} s "
-                    f"({self.epochs} epochs)")
+            what = (f"trained {cfg.ensemble_size} flow(s) on {self.n_train_samples} paths in "
+                    f"{self.t_train:.0f} s ({self.epochs} epochs)")
 
         gen = torch.Generator().manual_seed(cfg.seed + 7919 * (self.index + 1))
-        y_val_gen = std.target(self.flow.sample(std.cond(X[val]), gen))
-        self.validation = compare(y_val_gen, y[val])
+        check = val
+        if not cfg.pretrained_dir and cfg.bias_correction:
+            # first half of the validation snapshots fits the correction of the mean
+            # level, the second half checks the corrected model (an unbiased check)
+            mid = first_val + (self.manager.train_snapshots - first_val + 1) // 2
+            cal, check = val & (snap < mid), val & (snap >= mid)
+            if cal.sum() >= 100 and check.sum() >= 100:
+                self.bias = BiasCorrection.fit(self.flow, std, X[cal], y[cal], seed=cfg.seed + self.index)
+            else:
+                check = val
+        y_val_gen = self._draw(X[check], gen)
+        self.validation = compare(y_val_gen, y[check])
+        if self.bias is not None:
+            self.validation["bias_correction_db"] = self.bias.state()["shift"]
+        # percentile errors are judged against the sampling noise of the check set:
+        # tolerance = max_percentile_error_db + 2 standard errors of the difference of
+        # two independent percentile estimates (bootstrap of the real losses)
+        rng = np.random.default_rng(cfg.seed)
+        y_chk = y[check]
+        boot = np.array([np.percentile(rng.choice(y_chk, len(y_chk)), GATE_PERCENTILES) for _ in range(50)])
+        se = boot.std(axis=0) * np.sqrt(2)
+        excess = [abs(self.validation[f"p{p:g}_error_db"]) - 2 * s for p, s in zip(GATE_PERCENTILES, se)]
         worst = max(abs(self.validation[f"p{p:g}_error_db"]) for p in GATE_PERCENTILES)
-        passed = self.validation["w1_db"] <= cfg.max_w1_db and worst <= cfg.max_percentile_error_db
-        self.validation.update({"max_gate_percentile_error_db": worst, "passed": bool(passed),
+        passed = self.validation["w1_db"] <= cfg.max_w1_db and max(excess) <= cfg.max_percentile_error_db
+        self.validation.update({"max_gate_percentile_error_db": worst,
+                                "percentile_noise_2se_db": dict(zip([f"p{p:g}" for p in GATE_PERCENTILES],
+                                                                    (2 * se).round(3).tolist())),
+                                "passed": bool(passed),
                                 "validation_snapshots": [int(first_val), self.manager.train_snapshots]})
         msg = (f"AI path loss [{self.name}]: {what}; validation W1 = "
                f"{self.validation['w1_db']:.3f} dB, worst percentile error = {worst:.2f} dB")
@@ -372,6 +489,7 @@ class IaPathLoss:
             base = os.path.dirname(os.path.abspath(getattr(simulation, "parameters_filename", "") or "."))
             cfg.pretrained_dir = os.path.normpath(os.path.join(base, cfg.pretrained_dir))
         num = simulation.parameters.general.num_snapshots
+        self.periods_km = parse_periods(cfg.position_fourier_periods_km) if cfg.absolute_position else []
         self.train_snapshots = int(cfg.train_snapshots)
         self.samples_per_snapshot = max(1, math.ceil(cfg.max_train_samples / self.train_snapshots))
         self.snapshot = 0
@@ -466,7 +584,10 @@ class IaPathLoss:
             for w in self.wrappers:
                 if w.flow is not None:
                     torch.save({"state_dict": w.flow.state_dict(), "standardizer": w.standardizer.state(),
+                                "bias_correction": None if w.bias is None else w.bias.state(),
                                 "features": w.feature_names, "config": {
-                                    "hidden_units": self.cfg.hidden_units, "spline_layers": self.cfg.spline_layers,
-                                    "spline_bins": self.cfg.spline_bins}},
+                                    "hidden_units": w.flow.members[0].net[0].out_features,
+                                    "spline_layers": w.flow.members[0].n_splines,
+                                    "spline_bins": w.flow.members[0].n_bins,
+                                    "ensemble_size": len(w.flow.members)}},
                                os.path.join(out_dir, f"ia_path_loss_{w.name}.pt"))

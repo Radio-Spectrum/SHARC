@@ -1613,6 +1613,8 @@ class PropagationClearAir(Propagation):
         """
         if self.model_params.override_from_db:
             return self._precomputed_path_loss(params, path)
+        if getattr(self.model_params, "per_link_terrain", False):
+            return self._per_link_terrain_path_loss(params, frequency, path, station_a_gains, station_b_gains)
 
         masked_distance = path.mtx_to_masked(path.sta_a.geom.get_3d_distance_to(
             path.sta_b.geom,
@@ -1643,6 +1645,95 @@ class PropagationClearAir(Propagation):
         )
 
         return path.from_masked_mtx(masked_loss)
+
+    def _terrain_grid(self, params):
+        """The profile_raster GeoTIFF, opened once (relative paths: to the parameter file)."""
+        grid = getattr(self, "_per_link_grid", None)
+        if grid is None:
+            import os
+            from sharc.propagation.real_terrain.grade_raster import GridRaster
+            raster = self.model_params.profile_raster
+            if not os.path.isabs(raster):
+                base = os.path.dirname(os.path.abspath(getattr(params, "file_name", "") or "."))
+                if os.path.exists(os.path.join(base, raster)):
+                    raster = os.path.join(base, raster)
+            grid = self._per_link_grid = GridRaster(raster)
+        return grid
+
+    @staticmethod
+    def _stations_lat_lon(params, geom):
+        """Latitude/longitude [deg] of stations from the simulator's global coordinates.
+
+        The global frame is the (spherical-Earth) ENU frame at the IMT topology centre.
+        """
+        from sharc.support.geometry import ENUReferenceFrame
+        topo = params.imt.topology
+        if topo.central_latitude is None or topo.central_longitude is None:
+            raise ValueError("param_p452.per_link_terrain needs imt.topology.central_latitude/longitude")
+        frame = ENUReferenceFrame(lat=np.array([float(topo.central_latitude)]),
+                                  lon=np.array([float(topo.central_longitude)]),
+                                  alt=np.array([float(topo.central_altitude or 0.0)]))
+        pts = np.stack([geom.x_global, geom.y_global, geom.z_global], axis=-1).astype(float)
+        ecef = frame.to_ecef.apply_points_permutation(pts)[0]
+        r = np.linalg.norm(ecef, axis=-1)
+        return np.degrees(np.arcsin(ecef[:, 2] / r)), np.degrees(np.arctan2(ecef[:, 1], ecef[:, 0]))
+
+    def _per_link_terrain_path_loss(self, params, frequency, path, station_a_gains, station_b_gains):
+        """P.452 over the real terrain profile of every path (param_p452.per_link_terrain).
+
+        The profile starts at the interferer (the transmitter "t" of P.452): the IMT
+        station when IMT interferes, the system station otherwise. One P.452 call per
+        path, as in ParametersDatabase.compute_terrain, with the model's random draws.
+        """
+        grid = self._terrain_grid(params)
+        lat_a, lon_a = self._stations_lat_lon(params, path.sta_a.geom)
+        lat_b, lon_b = self._stations_lat_lon(params, path.sta_b.geom)
+        ia = path.sta_a_to_masked(np.arange(path.sta_a.num_stations))
+        ib = path.sta_b_to_masked(np.arange(path.sta_b.num_stations))
+        indoor = path.sta_b_to_masked(path.sta_b.indoor)
+        elevation = path.mtx_to_masked(path.sta_b.geom.get_local_elevation(path.sta_a.geom).T)
+
+        def per_path(g):
+            g = np.asarray(g, dtype=float)
+            return g.mean(axis=tuple(range(1, g.ndim))) if g.ndim > 1 else g
+
+        if station_a_gains is None or station_b_gains is None:
+            tx_gain = rx_gain = np.zeros(len(ia))
+        elif params.imt.interfered_with:
+            tx_gain = per_path(path.mtx_to_masked(station_a_gains))
+            rx_gain = per_path(path.mtx_to_masked(np.swapaxes(station_b_gains, 0, 1)))
+        else:
+            tx_gain = per_path(path.mtx_to_masked(np.swapaxes(station_b_gains, 0, 1)))
+            rx_gain = per_path(path.mtx_to_masked(station_a_gains))
+
+        step_m = float(self.model_params.profile_step_m or 100.0)
+        r_earth_km = 6371.0
+        mp = self.model_params
+        saved = {k: getattr(mp, k, None) for k in ("terrain_d", "terrain_h")}
+        loss = np.empty(len(ia))
+        try:
+            for k in range(len(ia)):
+                # transmitter -> receiver
+                if params.imt.interfered_with:
+                    t_lat, t_lon, r_lat, r_lon = lat_a[ia[k]], lon_a[ia[k]], lat_b[ib[k]], lon_b[ib[k]]
+                else:
+                    t_lat, t_lon, r_lat, r_lon = lat_b[ib[k]], lon_b[ib[k]], lat_a[ia[k]], lon_a[ia[k]]
+                p1, p2 = np.radians(t_lat), np.radians(r_lat)
+                dl = np.radians(r_lon - t_lon)
+                hav = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
+                d_km = max(2 * r_earth_km * np.arcsin(np.sqrt(min(1.0, hav))), 1e-3)
+                n = max(5, int(np.ceil(d_km * 1000.0 / step_m)) + 1)
+                h = grid.sample(np.linspace(t_lat, r_lat, n), np.linspace(t_lon, r_lon, n), "bilinear")
+                mp.terrain_d = np.linspace(0.0, d_km, n)
+                mp.terrain_h = np.maximum(np.nan_to_num(np.asarray(h, dtype=float)), 0.0)
+                loss[k] = float(np.ravel(self.get_loss(
+                    np.array([d_km]), np.array([frequency * 1e-3]), np.array([indoor[k]]),
+                    np.array([elevation[k]]), np.array([tx_gain[k]]), np.array([rx_gain[k]]),
+                ))[0])
+        finally:
+            for key, val in saved.items():
+                setattr(mp, key, val)
+        return path.from_masked_mtx(loss)
 
     @staticmethod
     def _precomputed_path_loss(params: Parameters, path: PropagationPath) -> np.ndarray:

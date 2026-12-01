@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sharc.sharc_definitions import SHARC_IMPLEMENTED_SYSTEMS
 from sharc.parameters.parameters_base import ParametersBase
+from sharc.parameters.parameters_ia_path_loss import ParametersIaPathLoss
 
 
 @dataclass
@@ -19,6 +20,10 @@ class ParametersGeneral(ParametersBase):
     overwrite_output: bool = True
     output_dir: str = "output"
     output_dir_prefix: str = "output"
+    # nested sections (ia_path_loss) are read from the file
+    nested_parameters_enabled: bool = True
+    # AI path loss mode: train on the first snapshots, generate the rest
+    ia_path_loss: ParametersIaPathLoss = field(default_factory=ParametersIaPathLoss)
 
     def load_parameters_from_file(self, config_file: str):
         """Load the parameters from file an run a sanity check
@@ -43,3 +48,5 @@ class ParametersGeneral(ParametersBase):
 
         if self.system not in SHARC_IMPLEMENTED_SYSTEMS:
             raise ValueError(f"Invalid system name {self.system}")
+
+        self.ia_path_loss.validate(f"{self.section_name}.ia_path_loss")

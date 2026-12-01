@@ -1,0 +1,133 @@
+"""Tests of the AI path loss mode (general.ia_path_loss)."""
+import json
+import os
+import re
+import tempfile
+import unittest
+
+import numpy as np
+
+from sharc.parameters.parameters_general import ParametersGeneral
+from sharc.parameters.parameters_ia_path_loss import ParametersIaPathLoss
+from sharc.ia.path_loss_surrogate import compare
+
+try:
+    import torch
+except ImportError:  # the AI mode is optional
+    torch = None
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCENARIO = os.path.join(REPO, "ia_pathloss", "cenarios", "S1_UMa_macro.yaml")
+
+
+class TestIaPathLossParameters(unittest.TestCase):
+
+    def test_disabled_by_default(self):
+        self.assertFalse(ParametersGeneral().ia_path_loss.enabled)
+
+    def test_validation(self):
+        p = ParametersIaPathLoss(enabled=True)
+        p.validate("general.ia_path_loss")
+        for name, value in [("train_snapshots", 1), ("validation_fraction", 1.0),
+                            ("apply_to", "everything"), ("audit_every", -1), ("max_w1_db", 0)]:
+            bad = ParametersIaPathLoss(enabled=True, **{name: value})
+            with self.assertRaises(ValueError, msg=name):
+                bad.validate("general.ia_path_loss")
+
+    def test_disabled_skips_validation(self):
+        ParametersIaPathLoss(enabled=False, train_snapshots=0).validate("ctx")
+
+
+class TestCompare(unittest.TestCase):
+
+    def test_identical_samples(self):
+        x = np.random.default_rng(0).normal(100, 10, 5000)
+        r = compare(x, x)
+        self.assertAlmostEqual(r["w1_db"], 0.0)
+        self.assertAlmostEqual(r["ks"], 0.0)
+
+    def test_shift(self):
+        x = np.random.default_rng(0).normal(100, 10, 5000)
+        r = compare(x + 2.0, x)
+        self.assertAlmostEqual(r["w1_db"], 2.0, places=6)
+        self.assertAlmostEqual(r["p50_error_db"], 2.0, places=6)
+
+
+@unittest.skipIf(torch is None, "PyTorch is not installed")
+class TestFlow(unittest.TestCase):
+
+    def test_spline_inverse_and_logdet(self):
+        from sharc.ia.flow import rq_spline
+        torch.manual_seed(0)
+        x = torch.randn(2000, dtype=torch.float64) * 3
+        w, h, d = (torch.randn(2000, 8, dtype=torch.float64), torch.randn(2000, 8, dtype=torch.float64),
+                   torch.randn(2000, 7, dtype=torch.float64))
+        y, ld = rq_spline(x, w, h, d, 4.0, inverse=False)
+        xr, ldi = rq_spline(y, w, h, d, 4.0, inverse=True)
+        self.assertLess(float((xr - x).abs().max()), 1e-9)
+        self.assertLess(float((ld + ldi).abs().max()), 1e-9)
+        eps = 1e-6
+        y2, _ = rq_spline(x + eps, w, h, d, 4.0, inverse=False)
+        self.assertLess(float((torch.log((y2 - y) / eps) - ld).abs().max()), 1e-3)
+
+    def test_learns_a_bimodal_conditional(self):
+        """A LOS/NLOS-like mixture whose weights depend on the input is learned."""
+        from sharc.ia.flow import ConditionalFlow, Standardizer, train_flow
+        rng = np.random.default_rng(1)
+        n = 40000
+        d = rng.uniform(1.5, 3.0, n)
+        los = rng.random(n) < (3.0 - d) / 1.5
+        y = np.where(los, 20 * d + rng.normal(0, 2, n), 35 * d + rng.normal(0, 4, n))
+        X = d[:, None]
+        std = Standardizer(X, y)
+        flow = ConditionalFlow(1, hidden=32)
+        fit, val = slice(0, 36000), slice(36000, None)
+        train_flow(flow, std.cond(X[fit]), std.y(y[fit]), std.cond(X[val]), std.y(y[val]),
+                   max_epochs=60, patience=8, batch_size=1024, learning_rate=3e-3, seed=0)
+        gen = std.target(flow.sample(std.cond(X[val]), torch.Generator().manual_seed(0)))
+        self.assertLess(compare(gen, y[val])["w1_db"], 0.6)
+
+
+@unittest.skipIf(torch is None, "PyTorch is not installed")
+class TestIaPathLossSimulation(unittest.TestCase):
+
+    def test_end_to_end(self):
+        """Collect on 8 snapshots, train, switch to the AI and write the report."""
+        from sharc.model import Model
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(SCENARIO) as f:
+                text = f.read()
+            text = text.replace("num_snapshots: 10000", "num_snapshots: 12")
+            text = re.sub(r"output_dir: '[^']*'", f"output_dir: '{tmp}/out/'", text)
+            text = re.sub(r"(  output_dir_prefix: \S+\n)", lambda m: m.group(1) + (
+                "  ia_path_loss:\n    enabled: true\n    train_snapshots: 8\n    max_epochs: 3\n"
+                "    max_w1_db: 100\n    max_percentile_error_db: 100\n    only_if_faster: false\n"
+                "    audit_every: 1\n"), text)
+            param_file = os.path.join(tmp, "scenario.yaml")
+            with open(param_file, "w") as f:
+                f.write(text)
+
+            model = Model()
+            model.set_param_file(param_file)
+            model.initialize()
+            while not model.is_finished():
+                model.snapshot()
+            model.finalize()
+
+            report_file = os.path.join(tmp, "out", "ia_path_loss_report.json")
+            self.assertTrue(os.path.exists(report_file))
+            with open(report_file) as f:
+                report = json.load(f)
+            imt = report["models"]["imt"]
+            self.assertEqual(imt["mode"], "ai")
+            self.assertEqual(imt["real_calls"], 8)  # the training snapshots
+            self.assertEqual(imt["ai_calls"], 4)
+            self.assertIn("audit", imt)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "out", "ia_path_loss_imt.pt")))
+            # the results of the AI snapshots are there and finite
+            sinr = np.loadtxt(os.path.join(tmp, "out", "imt_dl_sinr.csv"), delimiter=",", skiprows=1)
+            self.assertTrue(np.all(np.isfinite(sinr)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -25,6 +25,7 @@ from sharc.antenna.antenna_beamforming_imt import AntennaBeamformingImt
 from sharc.results import Results
 from sharc.propagation.propagation_factory import PropagationFactory
 from sharc.propagation.propagation_path import PropagationPath
+from sharc.ia.path_loss_surrogate import IaPathLoss
 from sharc.support.sharc_utils import wrap2_180, clip_angle
 
 
@@ -180,6 +181,10 @@ class Simulation(ABC, Observable):
             self.param_system,
             random_number_gen,
         )
+
+        # AI path loss mode (general.ia_path_loss): learns the path loss on the first
+        # snapshots and draws it on the rest. None when disabled.
+        self.ia_path_loss = IaPathLoss.install(self)
 
     def select_database_subset(self, snapshot_number: int):
         """Point the base-station database, if any, at this snapshot's subset.

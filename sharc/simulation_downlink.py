@@ -13,6 +13,7 @@ import math
 import warnings
 
 from sharc.simulation import Simulation
+from sharc.support.interference_environment import record_environment, sum_environment
 from sharc.parameters.parameters import Parameters
 from sharc.simulation import Simulation
 from sharc.station_factory import StationFactory
@@ -212,6 +213,8 @@ class SimulationDownlink(Simulation):
         Calculates the downlink SINR for each UE.
         """
         bs_active = np.where(self.bs.active)[0]
+        environment_powers = (np.zeros((self.ue.num_stations, self.bs.num_stations))
+                              if getattr(self, "environment_collector", None) is not None else None)
         for bs in bs_active:
             ue = self.link[bs]
             self.ue.rx_power[ue] = self.bs.tx_power[bs] - \
@@ -225,9 +228,18 @@ class SimulationDownlink(Simulation):
             for bi in bs_interf:
                 interference = self.bs.tx_power[bi] - \
                     self.coupling_loss_imt[bi, ue]
+                interference_mw = np.power(10, 0.1 * interference)
+                if environment_powers is not None:
+                    environment_powers[ue, bi] = interference_mw
 
                 self.ue.rx_interference[ue] = 10 * np.log10(np.power(
-                    10, 0.1 * self.ue.rx_interference[ue]) + np.power(10, 0.1 * interference), )
+                    10, 0.1 * self.ue.rx_interference[ue]) + interference_mw, )
+
+        if environment_powers is not None:
+            receivers = np.flatnonzero(self.ue.active)
+            record_environment(self, environment_powers[np.ix_(receivers, bs_active)],
+                               receiver=self.ue, receiver_ids=receivers, transmitter=self.bs,
+                               transmitter_ids=bs_active, component="INTRA")
 
         # Thermal noise in dBm
         self.ue.thermal_noise = \
@@ -522,18 +534,22 @@ class SimulationDownlink(Simulation):
                 # Inteferer transmit power in dBm over the overlapping band
                 # (MHz) with UEs.
                 if self.overlapping_bandwidth > 0:
-                    interf_ap_lin = np.sum(10 ** (0.1 * (
+                    interf_ap_lin = sum_environment(self, 10 ** (0.1 * (
                         tx_power_ap_arr + 
                         10 * np.log10(weights)[:, np.newaxis] - 
                         self.coupling_loss_imt_system_ap[ue, :][:, active_ap]
-                    )), axis=1)
+                    )), axis=1,
+                        receiver=self.ue, receiver_ids=ue,
+                        transmitter=self.system.ap, transmitter_ids=active_ap)
                     
                     # 2. Interferência linear proveniente das STAs (mW)
-                    interf_sta_lin = np.sum(10 ** (0.1 * (
+                    interf_sta_lin = sum_environment(self, 10 ** (0.1 * (
                         tx_power_sta_arr + 
                         10 * np.log10(weights)[:, np.newaxis] - 
                         self.coupling_loss_imt_system_sta[ue, :][:, active_sta]
-                    )), axis=1)
+                    )), axis=1,
+                        receiver=self.ue, receiver_ids=ue,
+                        transmitter=self.system.sta, transmitter_ids=active_sta)
 
                     # 3. Soma das potências (APs + STAs) em mW
                     in_band_interf_power_lin = interf_ap_lin + interf_sta_lin
@@ -555,14 +571,18 @@ class SimulationDownlink(Simulation):
                         bw = self.ue.bandwidth[uex]
 
                         ap_oob_dbm = self.system.ap.spectral_mask.power_calc(cf, bw)
-                        tx_oob_ap_lin[i] = np.sum(10 ** (0.1 * (
+                        tx_oob_ap_lin[i] = sum_environment(self, 10 ** (0.1 * (
                             ap_oob_dbm - self.coupling_loss_imt_system_ap_adjacent[uex, active_ap]
-                        )))
+                        )),
+                            receiver=self.ue, receiver_ids=[uex],
+                            transmitter=self.system.ap, transmitter_ids=active_ap)
 
                         sta_oob_dbm = self.system.sta.spectral_mask.power_calc(cf, bw)
-                        tx_oob_sta_lin[i] = np.sum(10 ** (0.1 * (
+                        tx_oob_sta_lin[i] = sum_environment(self, 10 ** (0.1 * (
                             sta_oob_dbm - self.coupling_loss_imt_system_sta_adjacent[uex, active_sta]
-                        )))
+                        )),
+                            receiver=self.ue, receiver_ids=[uex],
+                            transmitter=self.system.sta, transmitter_ids=active_sta)
                 elif self.param_system.adjacent_ch_emissions == "ACLR":
                     measurement_bw = self.param_system.bandwidth
                     aclr_dB = self.param_system.adjacent_ch_leak_ratio
@@ -571,15 +591,19 @@ class SimulationDownlink(Simulation):
 
                     ap_tx_oob_dbm = tx_power_ap_arr[np.newaxis, :] - aclr_dB + \
                         10 * np.log10(non_overlap_imt_bw / measurement_bw)[:, np.newaxis]
-                    tx_oob_ap_lin = np.sum(10 ** (0.1 * (
+                    tx_oob_ap_lin = sum_environment(self, 10 ** (0.1 * (
                         ap_tx_oob_dbm - self.coupling_loss_imt_system_ap_adjacent[ue, :][:, active_ap]
-                    )), axis=1)
+                    )), axis=1,
+                        receiver=self.ue, receiver_ids=ue,
+                        transmitter=self.system.ap, transmitter_ids=active_ap)
 
                     sta_tx_oob_dbm = tx_power_sta_arr[np.newaxis, :] - aclr_dB + \
                         10 * np.log10(non_overlap_imt_bw / measurement_bw)[:, np.newaxis]
-                    tx_oob_sta_lin = np.sum(10 ** (0.1 * (
+                    tx_oob_sta_lin = sum_environment(self, 10 ** (0.1 * (
                         sta_tx_oob_dbm - self.coupling_loss_imt_system_sta_adjacent[ue, :][:, active_sta]
-                    )), axis=1)
+                    )), axis=1,
+                        receiver=self.ue, receiver_ids=ue,
+                        transmitter=self.system.sta, transmitter_ids=active_sta)
                 elif self.param_system.adjacent_ch_emissions == "OFF":
                     pass
                 else:
@@ -599,15 +623,19 @@ class SimulationDownlink(Simulation):
                     # Transmit powers cover the full Wi-Fi channel; scale by a fraction.
                     ap_rx_oob_dbm = tx_power_ap_arr[np.newaxis, :] + \
                         10 * np.log10(non_overlap_sys_bw / sys_bw)[:, np.newaxis] - acs_dB
-                    rx_oob_ap_lin = np.sum(10 ** (0.1 * (
+                    rx_oob_ap_lin = sum_environment(self, 10 ** (0.1 * (
                         ap_rx_oob_dbm - self.coupling_loss_imt_system_ap_adjacent[ue, :][:, active_ap]
-                    )), axis=1)
+                    )), axis=1,
+                        receiver=self.ue, receiver_ids=ue,
+                        transmitter=self.system.ap, transmitter_ids=active_ap)
 
                     sta_rx_oob_dbm = tx_power_sta_arr[np.newaxis, :] + \
                         10 * np.log10(non_overlap_sys_bw / sys_bw)[:, np.newaxis] - acs_dB
-                    rx_oob_sta_lin = np.sum(10 ** (0.1 * (
+                    rx_oob_sta_lin = sum_environment(self, 10 ** (0.1 * (
                         sta_rx_oob_dbm - self.coupling_loss_imt_system_sta_adjacent[ue, :][:, active_sta]
-                    )), axis=1)
+                    )), axis=1,
+                        receiver=self.ue, receiver_ids=ue,
+                        transmitter=self.system.sta, transmitter_ids=active_sta)
                 elif self.parameters.imt.adjacent_ch_reception == "OFF":
                     pass
                 else:
@@ -824,14 +852,16 @@ class SimulationDownlink(Simulation):
                 ]
 
                 if self.co_channel:
-                    rx_interference_linear_ap[ap_active] += np.sum(
+                    rx_interference_linear_ap[ap_active] += sum_environment(self,
                         10 ** (0.1 * (pow_coch[:, np.newaxis] - self.coupling_loss_imt_wifi_ap[active_beams][:, ap_active])),
-                        axis=0
-                    )
-                    rx_interference_linear_sta[sta_active] += np.sum(
+                        axis=0,
+                        receiver=self.system.ap, receiver_ids=ap_active,
+                        transmitter=self.bs, transmitter_ids=np.full(K, bs, dtype=int))
+                    rx_interference_linear_sta[sta_active] += sum_environment(self,
                         10 ** (0.1 * (pow_coch[:, np.newaxis] - self.coupling_loss_imt_wifi_sta[active_beams][:, sta_active])),
-                        axis=0
-                    )
+                        axis=0,
+                        receiver=self.system.sta, receiver_ids=sta_active,
+                        transmitter=self.bs, transmitter_ids=np.full(K, bs, dtype=int))
                 if self.adjacent_channel:
                     # Coupling loss (adjacent channel) between this BS's beams and
                     # each active AP / STA
@@ -858,14 +888,16 @@ class SimulationDownlink(Simulation):
                         10 ** (0.1 * tx_oob_sta) + 10 ** (0.1 * rx_oob_sta)
                     )
 
-                    rx_interference_linear_ap[ap_active] += np.sum(
+                    rx_interference_linear_ap[ap_active] += sum_environment(self,
                         np.power(10, 0.1 * oob_power_ap),
-                        axis=0
-                    )
-                    rx_interference_linear_sta[sta_active] += np.sum(
+                        axis=0,
+                        receiver=self.system.ap, receiver_ids=ap_active,
+                        transmitter=self.bs, transmitter_ids=np.full(K, bs, dtype=int))
+                    rx_interference_linear_sta[sta_active] += sum_environment(self,
                         np.power(10, 0.1 * oob_power_sta),
-                        axis=0
-                    )
+                        axis=0,
+                        receiver=self.system.sta, receiver_ids=sta_active,
+                        transmitter=self.bs, transmitter_ids=np.full(K, bs, dtype=int))
 
 
 

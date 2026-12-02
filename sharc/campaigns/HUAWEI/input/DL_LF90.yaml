@@ -1,0 +1,150 @@
+general:
+    num_snapshots: 5000
+    imt_link: DOWNLINK
+    system: "WIFI"
+    enable_cochannel: TRUE
+    enable_adjacent_channel: FALSE
+    seed: 101
+    overwrite_output: TRUE
+    output_dir  : campaigns/HUAWEI/output/DL_LF90
+    output_dir_prefix  : output_IMT_WIFI
+imt:
+    minimum_separation_distance_bs_ue: 35
+    interfered_with: FALSE
+    frequency: 7000
+    bandwidth: 80
+    rb_bandwidth: 0.180
+    adjacent_antenna_model: BEAMFORMING
+    spectral_mask: 3GPP E-UTRA
+    spurious_emissions: -15
+    guard_band_ratio: 0.1
+    channel_model: UMa
+    shadowing: TRUE
+    adjacent_ch_reception: ACS
+    topology:
+        type: MACROCELL
+        macrocell:
+            intersite_distance: 450
+            wrap_around: true
+            num_clusters: 1
+    adjacent_antenna_model: BEAMFORMING
+    bs:
+        load_probability: 0.9
+        conducted_power: 22.0
+        height: 18
+        noise_figure: 5.0
+        ohmic_loss: 2
+        adjacent_ch_selectivity: 46.0
+        antenna:
+            array:
+                normalization: FALSE
+                horizontal_beamsteering_range: !!python/tuple [-60., 60.]
+                vertical_beamsteering_range: !!python/tuple [90., 100.]
+                normalization_file: antenna/beamforming_normalization/bs_norm.npz
+                element_pattern: M2101
+                dual_polarization: TRUE
+                minimum_array_gain: -200
+                downtilt: 10
+                element_max_g: 5.5
+                element_phi_3db: 90
+                element_theta_3db: 90
+                n_rows: 16
+                n_columns: 8
+                element_horiz_spacing: 0.5
+                element_vert_spacing: 0.5
+                element_am: 30
+                element_sla_v: 30
+                multiplication_factor: 12
+                subarray:
+                    is_enabled: false
+                    n_rows: 3
+                    element_vert_spacing: 0.7
+                    eletrical_downtilt: 3.0
+    ue:
+        k: 3
+        k_m: 1
+        indoor_percent: 70.0
+        distribution_type: UNIFORM_IN_CELL
+        distribution_distance: RAYLEIGH
+        distribution_azimuth: NORMAL
+        tx_power_control: true
+        p_o_pusch: -92.2
+        alpha: 0.8
+        p_cmax: 23
+        power_dynamic_range: 56
+        height: 1.5
+        noise_figure: 9
+        ohmic_loss: 2
+        body_loss: 4
+        antenna:
+            array:
+                normalization: FALSE
+                normalization_file: antenna/beamforming_normalization/ue_norm.npz
+                element_pattern: FIXED
+                minimum_array_gain: -200
+                element_max_g: -3
+                element_phi_3db: 90
+                element_theta_3db: 90
+                n_rows: 1
+                n_columns: 1
+                element_horiz_spacing: 0.5
+                element_vert_spacing: 0.5
+                element_am: 25
+                element_sla_v: 25
+                multiplication_factor: 12
+    downlink:
+        attenuation_factor: 0.6
+        sinr_min: -10
+        sinr_max: 30
+    uplink:
+        attenuation_factor: 0.4
+        sinr_min: -10
+        sinr_max: 22
+    imt_dl_intra_sinr_calculation_disabled: false
+wifi:
+    frequency: 7000
+    bandwidth: 80
+    noise_temperature: 190
+    max_dist_nodes_wifi: 20
+    spectral_mask: WIFI-2020
+    spurious_emissions: -27
+    minimum_separation_distance_ap_sta: 10
+    channel_model: INDOOR_BUILDING
+    shadowing: TRUE
+    polarization_loss: 2
+    adjacent_ch_emissions: ACLR
+    adjacent_ch_leak_ratio: 45.0
+    topology:
+        type: INDOOR_BUILDING
+        indoor:
+            intersite_distance: 450
+            num_aps: 57
+            min_dist_bs: 20.0
+            min_dist_nodes_indoor: 2.0
+            buildings_per_cell: 3
+    ap:
+        load_probability: 1.0
+        conducted_power: 23
+        height: 1.5
+        noise_figure: 6
+        antenna:
+            array:
+                downtilt: 6
+                n_rows: 4
+                n_columns: 8
+    sta:
+        k: 1
+        k_m: 1
+        distribution_type: ANGLE_AND_DISTANCE
+        distribution_distance: SQRT(UNIFORM)
+        distribution_azimuth: UNIFORM
+        tx_power_control: OFF
+        conducted_power: 23
+        height: 1.5
+        noise_figure: 9
+        body_loss: 4
+        antenna:
+            array:
+                element_max_g: -3
+                n_rows: 1
+                n_columns: 1

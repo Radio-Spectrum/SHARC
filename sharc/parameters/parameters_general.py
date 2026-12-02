@@ -19,6 +19,10 @@ class ParametersGeneral(ParametersBase):
     overwrite_output: bool = True
     output_dir: str = "output"
     output_dir_prefix: str = "output"
+    # Optional receiver-side statistics; original result series are unchanged.
+    collect_interference_by_environment: bool = False
+    # Optional compressed Wi-Fi interferer/receiver samples, including distance.
+    collect_interference_by_distance: bool = False
 
     def load_parameters_from_file(self, config_file: str):
         """Load the parameters from file an run a sanity check
@@ -43,3 +47,9 @@ class ParametersGeneral(ParametersBase):
 
         if self.system not in SHARC_IMPLEMENTED_SYSTEMS:
             raise ValueError(f"Invalid system name {self.system}")
+        for name in ("collect_interference_by_environment", "collect_interference_by_distance"):
+            value = getattr(self, name)
+            if isinstance(value, str) and value.lower() in ("true", "false"):
+                setattr(self, name, value.lower() == "true")
+            elif not isinstance(value, bool):
+                raise ValueError(f"{name} must be true or false")

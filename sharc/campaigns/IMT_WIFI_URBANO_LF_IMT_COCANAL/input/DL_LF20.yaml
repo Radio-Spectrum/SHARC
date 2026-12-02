@@ -1,7 +1,7 @@
 general:
     ###########################################################################
     # Number of simulation snapshots
-    num_snapshots: 5000
+    num_snapshots: 1000
     # IMT link that will be simulated (DOWNLINK or UPLINK)
     imt_link: DOWNLINK
     ###########################################################################
@@ -24,6 +24,8 @@ general:
     ###########################################################################
     # output folder prefix
     output_dir_prefix  : output_IMT_WIFI
+    collect_interference_by_environment: TRUE
+    collect_interference_by_distance: TRUE
 imt:
     minimum_separation_distance_bs_ue: 35              # Minimum 2D distance between BS and UE [m]
     interfered_with: FALSE                           # TRUE = IMT is victim; FALSE = IMT is interferer

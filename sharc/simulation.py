@@ -24,6 +24,9 @@ from sharc.parameters.parameters import Parameters
 from sharc.parameters.constants import BOLTZMANN_CONSTANT
 from sharc.station_manager import StationManager
 from sharc.results import Results
+from sharc.support.interference_environment import (
+    InterferenceEnvironmentCollector, record_environment,
+)
 from sharc.propagation.propagation_factory import PropagationFactory
 from sharc.topology.topology_indoor import TopologyIndoor
 
@@ -42,6 +45,7 @@ class Simulation(ABC, Observable):
 
         self.parameters = parameters
         self.parameters_filename = parameter_file
+        self.environment_collector = None
 
         if self.parameters.general.system == "METSAT_SS":
             self.param_system = self.parameters.metsat_ss
@@ -352,6 +356,12 @@ class Simulation(ABC, Observable):
             self.parameters.general.output_dir,
             self.parameters.general.output_dir_prefix,
         )
+        collect_distance = getattr(self.parameters.general, "collect_interference_by_distance", False)
+        if (self.parameters.general.system == "WIFI" and
+                (getattr(self.parameters.general, "collect_interference_by_environment", False) or collect_distance)):
+            self.environment_collector = InterferenceEnvironmentCollector(
+                self.parameters.general.imt_link,
+                distance_output_directory=self.results.output_directory if collect_distance else None)
 
         if hasattr(self.param_system, "polarization_loss"):
             if self.param_system.polarization_loss is not None:
@@ -374,6 +384,8 @@ class Simulation(ABC, Observable):
         """
         snapshot_number = kwargs["snapshot_number"]
         self.results.write_files(snapshot_number)
+        if getattr(self, "environment_collector", None) is not None:
+            self.environment_collector.flush(self.results.output_directory)
 
                 
     def _calculate_coupling_loss_system_imt_uncached(
@@ -761,6 +773,9 @@ class Simulation(ABC, Observable):
         return result
 
     def run_wifi_snapshot(self, random_number_gen, write_to_file, snapshot_number):
+        collector = getattr(self, "environment_collector", None)
+        if collector is not None:
+            collector.begin_snapshot(snapshot_number)
         self.clear_wifi_coupling_cache()
         self.connect_ue_to_bs()
         self.select_ue(random_number_gen)
@@ -789,6 +804,33 @@ class Simulation(ABC, Observable):
         self.calculate_external_interference_wifi()
         self.calculate_sinr_ext_wifi()
         self.collect_results_wifi(write_to_file, snapshot_number)
+        if collector is not None:
+            self.finish_environment_snapshot()
+            if write_to_file:
+                collector.flush(self.results.output_directory)
+
+    def finish_environment_snapshot(self):
+        """Register computed receiver totals, including true zero contributions."""
+        collector = self.environment_collector
+        for station, indices in ((self.system.ap, self.system.ap_rx),
+                                 (self.system.sta, self.system.sta_rx)):
+            collector.expect(station, indices, 10 ** (.1 * station.rx_interference[indices]), "INTRA")
+            collector.expect(station, indices, 10 ** (.1 * station.ext_interference[indices]), "EXTERNAL")
+        if self.parameters.general.imt_link == "UPLINK":
+            for bs in np.flatnonzero(self.bs.active):
+                resources = np.arange(len(self.link[bs]))
+                receiver_ids = np.full(len(resources), bs, dtype=int)
+                collector.expect(self.bs, receiver_ids, 10 ** (.1 * self.bs.rx_interference[bs]),
+                                 "INTRA", resources)
+                collector.expect(self.bs, receiver_ids, 10 ** (.1 * self.bs.ext_interference[bs]),
+                                 "EXTERNAL", resources)
+        else:
+            indices = np.flatnonzero(self.ue.active)
+            if (self.parameters.imt.interfered_with or
+                    not self.parameters.imt.imt_dl_intra_sinr_calculation_disabled):
+                collector.expect(self.ue, indices, 10 ** (.1 * self.ue.rx_interference[indices]), "INTRA")
+            collector.expect(self.ue, indices, 10 ** (.1 * self.ue.ext_interference[indices]), "EXTERNAL")
+        collector.finish_snapshot()
 
     def calculate_sinr_wifi(self, reuse_coupling_loss=False):
         """Wi-Fi link powers and metrics, always indexed by original node ID."""
@@ -833,6 +875,18 @@ class Simulation(ABC, Observable):
         sta_sta[sta_tx[:, None] == np.arange(sta.num_stations)[None, :]] = 0.0
         sta_power += sta_sta.sum(axis=0)
 
+        if getattr(self, "environment_collector", None) is not None:
+            record_environment(self, (sta_ap * ~own_sta_ap)[ap_rx, :], receiver=ap,
+                               receiver_ids=ap_rx, transmitter=sta, transmitter_ids=sta_tx,
+                               component="INTRA")
+            record_environment(self, ap_ap[:, ap_rx], receiver=ap, receiver_ids=ap_rx,
+                               transmitter=ap, transmitter_ids=ap_tx, component="INTRA", axis=0)
+            record_environment(self, (ap_sta * ~own_ap_sta)[:, sta_rx], receiver=sta,
+                               receiver_ids=sta_rx, transmitter=ap, transmitter_ids=ap_tx,
+                               component="INTRA", axis=0)
+            record_environment(self, sta_sta[:, sta_rx], receiver=sta, receiver_ids=sta_rx,
+                               transmitter=sta, transmitter_ids=sta_tx, component="INTRA", axis=0)
+
         with np.errstate(divide="ignore"):
             ap.rx_power[ap_rx] = 10 * np.log10(np.sum(sta_ap * own_sta_ap, axis=1)[ap_rx])
             if len(ap_tx):
@@ -876,7 +930,13 @@ class Simulation(ABC, Observable):
         self.coupling_loss_sta_sta = self.calculate_intra_wifi_coupling_loss(sta, sta)
         n = len(links)
         if wifi.cca_detect_imt and n:
-            imt_ap, imt_sta = self.imt_power_at_wifi_nodes()
+            collector = getattr(self, "environment_collector", None)
+            if collector is None:
+                imt_ap, imt_sta = self.imt_power_at_wifi_nodes()
+            else:
+                # Sensing precedes the final schedule and is not receiver data.
+                with collector.suspended():
+                    imt_ap, imt_sta = self.imt_power_at_wifi_nodes()
         else:
             imt_ap = np.full(ap.num_stations, -np.inf)
             imt_sta = np.full(sta.num_stations, -np.inf)

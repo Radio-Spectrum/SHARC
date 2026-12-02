@@ -1,0 +1,56 @@
+{
+  "document": "ECC PT1(23)205, Huawei, 1 September 2023",
+  "source_pdf": "D:\\ECC PT1(23)205_Huawei - Feasibility of shared use of 6425-7125 MHz by MFCN and RLAN (1).pdf",
+  "source_sha256": "b51381596edaf1c3ef4f8e43172874f37ccae8a4c931a26a291bfbe1bd626135",
+  "figure": "11(a)",
+  "page": 28,
+  "duplicate_figure": "4(a), page 19",
+  "scenario": "RLAN indoor, IMT downlink",
+  "bandwidth_mhz": 80,
+  "method": "Approximate color-curve digitization from original embedded raster; not original simulation samples",
+  "raster_size_px": [
+    1610,
+    764
+  ],
+  "axes_px": {
+    "left": 210,
+    "right": 748,
+    "top": 57,
+    "bottom": 680
+  },
+  "axes_values": {
+    "x_min_dbm": -150,
+    "x_max_dbm": 0,
+    "cdf_min": 0,
+    "cdf_max": 1
+  },
+  "db_per_horizontal_pixel": 0.2788104089219331,
+  "cdf_per_vertical_pixel": 0.0016051364365971107,
+  "marker_rows_excluded": [
+    198,
+    223
+  ],
+  "monotonic_repair_max_db": {
+    "imt_intercell_pi": 0.0,
+    "imt_wanted_ps": 0.0,
+    "imt_total_over_air_prx": 0.0
+  },
+  "threshold_dbm": -60,
+  "reported_fraction_below_threshold": 0.75,
+  "digitized_fraction_below_threshold": 0.750853640741281,
+  "load_factor": "Not separately specified for LF20/LF50/LF90; identical published reference in all overlays",
+  "power_definitions": {
+    "imt_total_over_air_prx": "All IMT BS beam powers at the location, over 80 MHz, without UE antenna gain or body loss; relevant to RLAN sensing",
+    "imt_wanted_ps": "Wanted IMT downlink at UE, including UE antenna gain and body loss; not interference",
+    "imt_intercell_pi": "IMT inter-cell interference at UE, including UE antenna gain and body loss"
+  },
+  "reference_conditions": {
+    "frequency_ghz": 7,
+    "sites": 19,
+    "sectors_per_site": 3,
+    "beams_per_bs": 3,
+    "intersite_distance_m": 450,
+    "bs_height_m": 18,
+    "total_bs_conducted_dbm": 45
+  }
+}

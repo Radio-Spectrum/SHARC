@@ -84,5 +84,124 @@ VALIDACAO
   bloqueio total e SINR intra-IMT desabilitada.
 - Adaptadores de cenario 3D e cobertura conferidos com diferenca numerica zero.
 - O tempfile ausente foi fornecido so ao ambiente temporario de testes.
-  A instalacao do Python nao foi modificada.
+  A instalacao do Python nao foi modificada nessa validacao inicial.
+
+COLETA POR AMBIENTE (2026-11-26)
+- Ativacao: general.collect_interference_by_environment: TRUE.
+- Ativada nos seis YAMLs LF20/LF50/LF90 de IMT_WIFI_URBANO_LF_IMT_COCANAL.
+  O numero de snapshots e as demais configuracoes do usuario foram mantidos.
+- Os CSVs existentes mantem nomes, conteudo e selecao de amostras.
+- Novos arquivos na pasta da execucao:
+  interference_by_environment.csv: estatisticas por snapshot.
+  interference_by_environment_summary.csv: estatisticas acumuladas da execucao.
+- A nova coleta avalia os receptores usados na SINR, separando INTRA e EXTERNAL.
+  No uplink IMT, cada recurso escalonado da BS e uma amostra de recepcao.
+  Ela nao usa a selecao legada de transmissores dos CSVs de interferencia Wi-Fi.
+- Categorias mutuamente exclusivas, considerando transmissor e receptor:
+  same_building_same_floor: mesmo predio e mesmo andar;
+  same_building_different_floor: mesmo predio, andares diferentes;
+  different_buildings: ambos internos e predios conhecidos diferentes;
+  indoor_to_outdoor: transmissor interno e receptor externo;
+  outdoor_to_indoor: transmissor externo e receptor interno;
+  outdoor_to_outdoor: ambos externos;
+  unclassified: metadados insuficientes para identificar o ambiente.
+- O andar so e comparado depois de confirmar o mesmo predio. IDs -1/ausentes
+  nunca estabelecem que dois nos internos estejam no mesmo predio ou em predios
+  diferentes. A linha all_environments e o total, nao uma oitava contribuicao.
+- As contribuicoes reutilizam os canais e potencias ja calculados. Nao ha novos
+  sorteios, mudanca de propagacao, de escalonamento ou de potencia de transmissao.
+  Sinal desejado e ruido nao entram na interferencia. A soma das categorias e
+  conferida contra a interferencia existente para cada receptor e recurso.
+- mean_interference_dbm: media em mW sobre todas as amostras de recepcao,
+  incluindo contribuicoes zero, convertida para dBm depois da media.
+- mean_interference_dbm_when_present: media em mW somente nas amostras em que
+  aquela categoria contribuiu com interferencia positiva, convertida para dBm.
+- receiver_samples e receiver_samples_with_interference mostram os denominadores.
+  Categoria ausente: media incondicional 0 mW (-inf dBm), media condicional vazia.
+  Ausencia de receptores nao cria amostras artificiais.
+- share_of_interference_pct: fracao da potencia interferente atribuida a cada
+  categoria. As categorias somam 100% quando ha interferencia. Exclua a linha
+  all_environments ao somar as parcelas.
+- A tabela acumulada pondera pela quantidade de amostras; nao faz media de dBm
+  nem media simples das medias de snapshots com populacoes diferentes.
+- Os nos Wi-Fi deste cenario sao todos internos. Categorias externas na
+  interferencia intra-Wi-Fi ficam sem contribuicoes ate haver nos externos.
+- As UEs IMT internas ainda nao possuem ID de predio/andar fisico; os pares
+  indoor-indoor correspondentes ficam em unclassified. BSs e UEs externas
+  podem participar normalmente das categorias interior/exterior.
+- Os CSVs agregados antigos nao permitem reconstruir esta decomposicao. A
+  coleta precisa de uma nova execucao, mantendo os nomes dos arquivos originais.
+
+VALIDACAO DA COLETA POR AMBIENTE
+- 13 testes novos aprovados: classificacao, metadados desconhecidos, recursos
+  da BS, IDs repetidos, soma das parcelas, medias, zeros, pausa da CCA e escrita.
+  Arquivo test_interference_environment.py salvo junto da previa. A copia para
+  D:\SHARC\tests, fora da area editavel, nao foi autorizada e nao foi aplicada.
+- Suite completa em copia isolada: 236 testes, 217 aprovados, 5 falhas e 14 erros.
+  As mesmas 19 ocorrencias ja existiam na base de 223 testes; nenhuma nova.
+- 16 cenarios DL/UL comparados com a coleta ligada/desligada e com o codigo
+  anterior a esta coleta (HEAD 4dadbfac). Todos os 425 CSVs originais comparados
+  permaneceram identicos byte a byte. Apenas os dois novos CSVs foram adicionados.
+- Os seis YAMLs preservam todas as configuracoes anteriores a esta etapa,
+  incluindo os 1000 snapshots definidos pelo usuario. So foi adicionada a flag.
+- Previa separada: LF50, 100 snapshots por direcao IMT, seed 101, sem sobrescrever
+  os resultados anteriores. Arquivos em output/environment_analysis_preview_20261126.
+- A previa combina APs e STAs receptores. Em cada direcao foram 5601 amostras;
+  mesmo predio/andar contribuiu em 104, outro andar em 777, outros predios em 5601.
+  Medias condicionais DL/UL, em dBm: -55.34/-56.69 (mesmo andar), -78.50/-78.50
+  (outro andar), -96.07/-96.73 (outros predios). E uma previa exploratoria.
+- Classificacao feita em lote ao final do snapshot. Ensaio curto sem escrita:
+  custo adicional mediano aproximado de 6.5% em DL e 10.3% em UL, com a coleta
+  habilitada. O custo depende do cenario e nao e uma garantia para campanhas longas.
+
+INTERFERENCIA X DISTANCIA (2026-11-26)
+- Ativacao: general.collect_interference_by_distance: TRUE. Parametro opcional,
+  desligado por padrao e habilitado nos seis YAMLs LF20/LF50/LF90 desta campanha.
+  As configuracoes anteriores, incluindo 1000 snapshots, foram preservadas.
+- Novo arquivo por execucao: interference_by_distance.csv.gz (CSV compactado).
+  Gravacao incremental a cada snapshot, sem acumular todos os pares na memoria.
+  A flag de distancia tambem habilita o coletor por ambiente caso esteja desligado.
+- Escopo desta versao: INTRA Wi-Fi nos receptores reais da SINR. Cada linha e um
+  par fisico transmissor/receptor com contribuicao positiva em um snapshot.
+  Nao inclui o sinal util do parceiro AP/STA, autointerferencia, ruido, a medicao
+  preliminar da CCA ou os pares IMT. IDs sao locais ao tipo de no e ao snapshot.
+- Registra tipos/IDs, predio/andar e estado indoor dos dois nos, ambiente,
+  distancias 2D/3D em metros e potencia interferente em mW e dBm. A distancia 3D
+  usa x/y/z fisicos e inclui a diferenca de altura entre andares, como a
+  propagacao intra-Wi-Fi. Nao confunde distancia fisica com wrap-around IMT.
+- Potencias reutilizadas do calculo existente, sem novos sorteios ou alteracao
+  de canal, escalonamento ou estados dos nos. Os CSVs existentes mantem seus nomes.
+- Gerador: D:\SHARC\sharc\plot_interference_distance.py.
+  Uso, a partir de D:\SHARC\sharc:
+    python plot_interference_distance.py "<execucao>\interference_by_distance.csv.gz"
+  Aceita varios CSVs para paineis comparativos, --labels, --out-dir,
+  --distance 2d/3d (padrao 3d) e --max-points (padrao 5000 por ambiente/arquivo).
+  Exporta PNG, PDF e um JSON com contagens e estatisticas calculadas de todos os
+  pares. Le o CSV em blocos e limita somente os pontos exibidos, mantendo uma
+  amostra aleatoria reproduzivel por ambiente. O CSV mantem todos os pares.
+- O eixo de distancia e logaritmico. Distancia zero permanece no CSV, mas nao
+  e exibida; sua quantidade consta do JSON. A densidade dos pontos amostrados
+  nao mede a frequencia dos ambientes. A nuvem nao isola o efeito de uma parede:
+  inclui tambem distancia, potencia transmitida, antenas e demais perdas.
+- Cada ponto representa uma contribuicao individual, enquanto a coleta anterior
+  calcula medias das contribuicoes somadas por receptor. Sao populacoes distintas.
+- Previa LF50: 100 snapshots em DL e 100 em UL, seed 101, em pasta separada:
+  output/distance_analysis_preview_20261126. Cada direcao registrou 353957 pares:
+  109 no mesmo predio/andar, 961 em outro andar e 352887 entre predios diferentes.
+  Grafico exibe 6070 pontos por direcao, mantendo todos os pares raros e uma
+  amostra de 5000 entre predios. CSV compactado: aproximadamente 18 MB por direcao.
+  A coleta gera dados adicionais e aumenta o trabalho de gravacao; pode ser
+  desligada com collect_interference_by_distance: FALSE.
+- Validacao: 9 testes novos em support/tests/test_interference_distance.py e
+  os 13 testes anteriores do coletor aprovados. Suite isolada com esses testes:
+  245 testes, 226 aprovados, as mesmas 5 falhas e 14 erros anteriores.
+- 16 cenarios com coleta de distancia ligada/desligada: todos os 457 CSVs ja
+  existentes (incluindo a coleta por ambiente) permaneceram identicos byte a byte.
+  Distancias, papeis TX/RX, exclusao do parceiro e soma por receptor conferidos.
+- As duas previas mantiveram os 62 CSVs legados identicos a previa anterior.
+  As estatisticas por ambiente coincidem dentro do arredondamento de ponto
+  flutuante (diferencas de ate 4.3e-14 dB em relacao a previa gerada anteriormente).
+  A soma dos novos pares por snapshot/ambiente confere com a coleta por ambiente.
+- Rodar os novos testes, a partir de D:\SHARC:
+    python -m unittest sharc.support.tests.test_interference_distance -v
 

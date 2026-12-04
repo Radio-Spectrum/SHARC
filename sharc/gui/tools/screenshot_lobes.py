@@ -39,6 +39,8 @@ def main() -> int:
     app.setFont(QFont("Segoe UI", 10))
     app.setStyleSheet(gui_main.build_stylesheet("graphite"))
     win = gui_main.App()
+    if os.environ.get("SHARC_SHOT_SYSTEM"):             # e.g. SINGLE_EARTH_STATION
+        win.var_system.set(os.environ["SHARC_SHOT_SYSTEM"])
     win.resize(1500, 920)
     win.show()
     win._switch_page("preview", "Topology Preview")

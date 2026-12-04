@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ui.components.field_behavior import install_field_behavior
+
 
 def _read_value(ed):
     """Current value of a simple editor, or None when the row has no single value (tables, buttons)."""
@@ -207,6 +209,8 @@ class SectionBody:
             if isinstance(editor, (QLineEdit, QComboBox)):
                 editor.setMinimumHeight(22)
                 editor.setMaximumHeight(24)
+            if isinstance(editor, QLineEdit):
+                install_field_behavior(editor)
             editor.setSizePolicy(QSizePolicy.Expanding, editor.sizePolicy().verticalPolicy())
 
         u = QLabel(unit)
@@ -450,6 +454,7 @@ def relax_min_widths(root: QWidget) -> None:
         cmb.setMinimumContentsLength(8)
     for ed in root.findChildren(QLineEdit):
         ed.setMinimumWidth(40)
+        install_field_behavior(ed)
     for te in list(root.findChildren(QTextEdit)) + list(root.findChildren(QPlainTextEdit)):
         te.setMinimumWidth(0)
 
@@ -585,6 +590,13 @@ def properties_qss(t: dict) -> str:
     QWidget#SectionBody QLineEdit, QWidget#SectionBody QComboBox {{
         min-height: 20px;
         padding: 1px 4px;
+    }}
+    QLineEdit[fieldState="error"] {{
+        border: 1px solid {t['danger']};
+        background: {t['bg_input']};
+    }}
+    QLineEdit[fieldState="changed"] {{
+        border: 1px solid {t['warn']};
     }}
     """
 

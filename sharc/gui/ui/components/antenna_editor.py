@@ -21,7 +21,7 @@ from PySide6.QtCharts import QChart, QChartView, QLineSeries, QValueAxis
 from PySide6.QtCore import QMargins, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QLabel, QLineEdit, QVBoxLayout, QWidget,
+    QComboBox, QFrame, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from core.antenna_service import PATTERN_SPECS, build_antenna, gain_at, pattern_names
@@ -117,6 +117,11 @@ class AntennaEditor(QWidget):
         self.msg = QLabel("")
         self.msg.setWordWrap(True)
         lay.addWidget(self.msg)
+        self.btn_maps = QPushButton("Gain && directivity maps...")
+        self.btn_maps.setToolTip("Azimuth x elevation gain and directivity maps, cuts and beamwidth "
+                                 "of this pattern, computed with the engine's antenna.")
+        self.btn_maps.clicked.connect(self.show_maps)
+        lay.addWidget(self.btn_maps)
 
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -213,6 +218,23 @@ class AntennaEditor(QWidget):
         except Exception as exc:  # noqa: BLE001 - parâmetros do usuário
             self.msg.setStyleSheet("color: #e0605a;")
             self.msg.setText(f"Invalid parameters: {exc}")
+
+    def show_maps(self):
+        """Open the gain / directivity map window for the pattern as currently edited."""
+        from core.antenna_maps import maps_for_pattern
+        from ui.components.antenna_maps_dialog import show_maps
+        pattern = self.combo.currentText()
+        try:
+            vals = self._values()
+            if any(v is None for v in vals.values()):
+                raise ValueError("fill in every parameter with a number")
+            data = maps_for_pattern(pattern, vals)
+        except Exception as exc:  # noqa: BLE001 - user parameters
+            self.msg.setStyleSheet("color: #e0605a;")
+            self.msg.setText(f"Cannot compute maps: {exc}")
+            return None
+        self._maps_dialog = show_maps(data, pattern, self.window())
+        return self._maps_dialog
 
     # --- YAML -----------------------------------------------------------
     def to_yaml(self) -> dict:

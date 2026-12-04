@@ -33,11 +33,13 @@ class LearnLink:
     caption: str
     glyph: str
     hint: str
-    kind: Literal["help", "handbook", "manual", "url"]
+    kind: Literal["help", "handbook", "manual", "url", "tour"]
     target: str = ""
 
 
 LEARN_LINKS: Tuple[LearnLink, ...] = (
+    LearnLink("tour", "Interactive tour", "mdi.map-marker-path", "A two-minute guided walkthrough of the interface",
+              "tour"),
     LearnLink("help", "Help panel (F1)", "mdi.lifebuoy", "Explains the current page and each parameter", "help"),
     LearnLink("handbook", "Handbook", "mdi.book-open-page-variant-outline",
               "Concepts, workflow and scenario families", "handbook"),

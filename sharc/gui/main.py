@@ -32,7 +32,8 @@ from managers import ssh_runner
 # Import Tabs
 from ui.tabs import (
     GeneralTab, IMTTab, VictimTab, PreviewTab,
-    RunnerTab, ResultsTab, SingleEarthStationTab, DatabaseTab, TerrainTab, ContourTab
+    RunnerTab, ResultsTab, SingleEarthStationTab, DatabaseTab, TerrainTab, ContourTab,
+    SystemParamsTab
 )
 from ui.tabs.ssh_config import SSHTunnelTab
 from ui.shell.workbench import WorkbenchMixin, ResponsiveScrollArea  # noqa: F401
@@ -114,7 +115,8 @@ class App(WorkbenchMixin, QMainWindow):
             ("terrain", "Terrain & Clutter", TerrainTab,           "mdi.terrain",             "configuration"),
             ("victim",  "Space Station",      VictimTab,             "mdi.satellite-variant",   "configuration"),
             ("station", "Earth Station",      SingleEarthStationTab, "mdi.satellite-uplink",    "configuration"),
-            ("preview", "Topology Preview",   PreviewTab,            "mdi.radar",               "operations"),
+            ("system",  "System Parameters",  SystemParamsTab,       "mdi.antenna",             "configuration"),
+            ("preview", "Topology Preview",   PreviewTab,          "mdi.radar",               "operations"),
             ("ssh",     "SSH Connection",     SSHTunnelTab,          "mdi.lan-connect",         "operations"),
             ("runner",  "Execution Engine",   RunnerTab,             "mdi.console-line",        "operations"),
             ("results", "Analysis & Results", ResultsTab,            "mdi.chart-bell-curve-cumulative", "operations"),
@@ -177,6 +179,7 @@ class App(WorkbenchMixin, QMainWindow):
         QTimer.singleShot(1000, self._disable_strict_validation)
         QTimer.singleShot(4000, self._check_updates_on_start)
         QTimer.singleShot(2500, self._offer_resume_interrupted)
+        QTimer.singleShot(6000, self._offer_tour)
 
         self._ui_initialized = True
 
@@ -208,8 +211,16 @@ class App(WorkbenchMixin, QMainWindow):
     def _get_visible_page_keys(self):
         sys_type = self.var_system.get()
         visible = set()
+        from core.system_schema import has_generic_tab
+        generic = has_generic_tab(sys_type)
         for key, label, _, _, _ in self.pages_config:
             should_show = True
+            if key == "system":
+                if generic:
+                    visible.add(key)
+                continue
+            if generic and key in ("victim", "station"):
+                continue
             if sys_type in self._earth_ui_systems():
                 if key == "victim":
                     should_show = False
@@ -226,6 +237,33 @@ class App(WorkbenchMixin, QMainWindow):
             if should_show:
                 visible.add(key)
         return visible
+
+    def start_interactive_tour(self):
+        """Help > Interactive tour: guided walkthrough over the real interface."""
+        from ui.shell.tour import start_tour
+        self._leave_start_page()
+        return start_tour(self)
+
+    def _offer_tour(self):
+        from ui.shell.tour import offer_tour_on_first_run
+        offer_tour_on_first_run(self)
+
+    def show_bs_antenna_maps(self):
+        """View > IMT base-station antenna maps: gain/directivity of the first sector, from the engine scene."""
+        from PySide6.QtWidgets import QMessageBox
+        from core.engine_scene import build_engine_scene
+        from core.antenna_maps import maps_for_bs
+        from ui.components.antenna_maps_dialog import show_maps
+        try:
+            data = maps_for_bs(build_engine_scene(self.tab_preview._current_yaml()))
+        except Exception as exc:  # noqa: BLE001 - scene errors are shown, not raised
+            QMessageBox.warning(self, "Antenna maps", f"Could not build the scenario:\n{exc}")
+            return None
+        if data is None:
+            QMessageBox.information(self, "Antenna maps", "This scenario has no IMT base-station antenna.")
+            return None
+        self._bs_maps_dialog = show_maps(data, "IMT base station (sector 1, one beam on boresight)", self)
+        return self._bs_maps_dialog
 
     def _show_welcome_toast(self):
         self.lbl_status_msg.setText("System Ready.")
@@ -342,6 +380,10 @@ class App(WorkbenchMixin, QMainWindow):
         act_toggle_theme.triggered.connect(self._toggle_theme_safely)
         m_view.addAction(act_toggle_theme)
         m_view.addSeparator()
+        act_bs_maps = QAction("IMT base-station antenna maps...", self)
+        act_bs_maps.triggered.connect(self.show_bs_antenna_maps)
+        m_view.addAction(act_bs_maps)
+        m_view.addSeparator()
         self._populate_view_menu(m_view)
 
         # --- Settings ---
@@ -419,6 +461,9 @@ class App(WorkbenchMixin, QMainWindow):
         act_help = QAction("Help and Parameter Guide\tF1", self)
         act_help.triggered.connect(self._toggle_help)
         m_help.addAction(act_help)
+        act_tour = QAction("Interactive tour", self)
+        act_tour.triggered.connect(self.start_interactive_tour)
+        m_help.addAction(act_tour)
         act_book = QAction("Handbook", self)
         act_book.triggered.connect(lambda: self._open_handbook())
         m_help.addAction(act_book)

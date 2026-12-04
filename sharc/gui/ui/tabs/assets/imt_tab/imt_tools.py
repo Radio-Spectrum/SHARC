@@ -4,6 +4,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 
+from ui.components.field_behavior import install_field_behavior
+
 class IMTUIHelper:
     """Helper class for standardized grid/form layouts in the IMT tab (PySide6)."""
 
@@ -11,6 +13,7 @@ class IMTUIHelper:
     def bind_var(widget, sharc_var):
         """Conecta um SharcVar a um QWidget bidirecionalmente."""
         if isinstance(widget, QLineEdit):
+            install_field_behavior(widget)
             sharc_var.value_changed.connect(lambda v: widget.setText(str(v)))
             widget.textChanged.connect(lambda t: sharc_var.set(t))
             widget.setText(str(sharc_var.get()))

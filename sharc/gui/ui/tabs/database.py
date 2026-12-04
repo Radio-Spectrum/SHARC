@@ -38,6 +38,8 @@ DEFAULTS: Dict[str, object] = {
     "db_terrain_rural": 500,
     "db_terrain_water": "exclude",
     "db_terrain_output_dir": "",
+    # JSON of core.database_overrides.DatabaseOverrides (stations switched off, edited antennas)
+    "db_overrides": "",
 }
 
 
@@ -98,6 +100,8 @@ class DatabaseTab(QWidget):
         self.state.get("db_file").value_changed.connect(lambda *_: self._timer.start())
         self.state.get("db_delimiter").value_changed.connect(lambda *_: self._timer.start())
         self.state.get("db_from_sites").value_changed.connect(self._on_sites_toggled)
+        # overrides loaded from a project file (not by the table itself): redraw the table
+        self.state.get("db_overrides").value_changed.connect(self._on_overrides_var)
         self.refresh_info()
 
     # ------------------------------------------------------------------ UI
@@ -167,6 +171,15 @@ class DatabaseTab(QWidget):
         v.addWidget(self.lbl_info)
         lay.addWidget(g2)
 
+        # --- Stations (on/off and antenna type per base station) ------------
+        from ui.components.station_table import StationTable
+        g_st = QGroupBox("Stations")
+        v_st = QVBoxLayout(g_st)
+        self.station_table = StationTable()
+        self.station_table.changed.connect(self._save_overrides)
+        v_st.addWidget(self.station_table)
+        lay.addWidget(g_st)
+
         # --- Real terrain -----------------------------------------------------
         g3 = QGroupBox("Real Terrain")
         t = QGridLayout(g3)
@@ -218,17 +231,57 @@ class DatabaseTab(QWidget):
         st.get("topo_c_lat").set(round((s_ + n) / 2.0, 4))
         st.get("topo_c_lon").set(round((w + e) / 2.0, 4))
 
+    def _load_overrides(self):
+        import json
+        from core.database_overrides import DatabaseOverrides
+        raw = str(self.state.get("db_overrides").get() or "").strip()
+        try:
+            return DatabaseOverrides.from_json(json.loads(raw)) if raw else DatabaseOverrides()
+        except (ValueError, TypeError, AttributeError):
+            return DatabaseOverrides()
+
+    def _on_overrides_var(self, *_):
+        if not getattr(self, "_saving", False):
+            self._timer.start()
+
+    def _save_overrides(self):
+        """Station table edited: persist the overrides in the (saved) state var; redraw the preview."""
+        import json
+        ov = self.station_table.overrides()
+        self._saving = True
+        try:
+            self.state.get("db_overrides").set("" if ov.is_empty() else json.dumps(ov.to_json()))
+        finally:
+            self._saving = False
+        preview = getattr(self.app, "tab_preview", None)
+        if preview is not None and hasattr(preview, "_draw_preview"):
+            try:
+                preview._draw_preview()
+            except Exception:  # noqa: BLE001 - a redraw problem must not undo the edit
+                pass
+
+    def _fill_station_table(self, path: str, delimiter: str):
+        from core.database_overrides import read_table
+        try:
+            df = read_table(path, delimiter)
+        except Exception:  # noqa: BLE001 - the info label already explains unreadable files
+            df = None
+        self.station_table.set_data(df, self._load_overrides())
+
     def refresh_info(self):
         path = str(self.state.get("db_file").get() or "").strip()
         if not path:
             self._info = {"ok": False, "message": "No database selected."}
             self.lbl_info.setText("No database selected.")
+            self.station_table.set_data(None, self._load_overrides())
             return
         info = inspect_database(path, str(self.state.get("db_delimiter").get() or ","))
         self._info = info
         if not info["ok"]:
             self.lbl_info.setText(str(info["message"]))
+            self.station_table.set_data(None, self._load_overrides())
             return
+        self._fill_station_table(path, str(self.state.get("db_delimiter").get() or ","))
         lines = [f"{info['rows']} rows, {len(info['columns'])} columns"]
         if "bbox" in info:
             w, s, e, n = info["bbox"]
@@ -255,10 +308,20 @@ class DatabaseTab(QWidget):
         if not out_dir:
             from core.run_service import run_root
             out_dir = str(run_root().parent / "terrain_cache")
+        delimiter = str(g("db_delimiter") or ",")
+        num_subsets = int(_num_or_str(g("db_num_subsets")) or 1)
+        ov = self._load_overrides()
+        file_path = os.path.abspath(path) if path else None
+        if file_path and not ov.is_empty() and os.path.isfile(file_path):
+            from core.database_overrides import enabled_count, materialize, read_table
+            from core.run_service import run_root
+            file_path = materialize(file_path, delimiter, ov, str(run_root().parent / "db_edited"))
+            delimiter = ","                      # the derived copy is always comma-separated
+            num_subsets = max(1, min(num_subsets, enabled_count(len(read_table(path, g("db_delimiter") or ",")), ov)))
         block = {
-            "database_file_name": os.path.abspath(path) if path else None,
-            "delimiter": str(g("db_delimiter") or ","),
-            "num_subsets": int(_num_or_str(g("db_num_subsets")) or 1),
+            "database_file_name": file_path,
+            "delimiter": delimiter,
+            "num_subsets": num_subsets,
             "from_db_topology_countries": _as_bool(g("db_from_sites")),
             "from_db_antenna_params": _as_bool(g("db_from_antenna")),
             "use_real_terrain": _as_bool(g("db_use_terrain")),

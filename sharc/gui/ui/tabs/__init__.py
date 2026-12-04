@@ -11,6 +11,7 @@ from .ssh_config import SSHTunnelTab
 from .database import DatabaseTab
 from .terrain import TerrainTab
 from .contour import ContourTab
+from .system_params import SystemParamsTab
 
 __all__ = [
     "GeneralTab",

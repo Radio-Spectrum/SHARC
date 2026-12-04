@@ -357,7 +357,9 @@ class WorkbenchMixin:
         link = find_learn_link(key)
         if link is None:
             return
-        if link.kind == "help":
+        if link.kind == "tour":
+            self.start_interactive_tour()
+        elif link.kind == "help":
             self._toggle_help()
         elif link.kind == "handbook":
             self._open_handbook()

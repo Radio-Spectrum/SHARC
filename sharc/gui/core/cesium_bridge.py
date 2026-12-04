@@ -571,6 +571,12 @@ class CesiumBridgeMixin:
                 imt["roles"] = system["roles"] = (info or {}).get("roles")
             except Exception:  # noqa: BLE001 - decoration only
                 system["lobe"] = None
+        try:                                             # wavefront / Fresnel / spreading overlays
+            from core import wave_overlay
+            from core.engine_scene import build_engine_scene
+            imt["waves"] = wave_overlay.compute(build_engine_scene(data))
+        except Exception:  # noqa: BLE001 - decoration only
+            imt["waves"] = None
         return {"topology_type": f"{imt_type} + {sys_type}" if system else imt_type,
                 "composite": True, "imt": imt, "system": system, "terrain": terrain}
 

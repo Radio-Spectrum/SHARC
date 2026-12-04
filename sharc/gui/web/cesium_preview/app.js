@@ -959,7 +959,7 @@ function setHeat(mode) {
 
 // ── Interferer vs victim: role labels, base stations coloured by their contribution to the interference at the
 //    victim, and the interference paths drawn from every base station to the victim (core/interference.py)
-const interf = { on: false, bsEnts: [], bsWorld: [], victimWorld: null, data: null, lines: [] };
+const interf = { on: false, bsEnts: [], bsWorld: [], bsBore: [], bsDir: [], victimWorld: null, data: null, lines: [] };
 const ROLE_COLOR = { interferer: "#ff7043", victim: "#00e5ff" };
 
 function addRoleLabel(position, name, role, heightPx) {
@@ -1017,6 +1017,209 @@ function setInterf(on) {
 (function wireInterfButton() {
   const btn = document.getElementById("btnInterf");
   if (btn) btn.addEventListener("click", () => setInterf(!interf.on));
+})();
+
+// ── Wave overlays: first Fresnel zones, wavefronts and spreading rays (data from core/wave_overlay.py).
+//    Geometry comes from the scene (base-station positions/boresight, victim position); free space, no terrain.
+const waves = {
+  data: null, reach: 2000, bsH: 25, exag: 10, timer: null,
+  on: { fresnel: false, front: false, spread: false },
+  ents: { fresnel: [], front: [], spread: [] },
+};
+const WAVE_MAX_LINKS = 6;
+const WAVE_EXAG_STEPS = [1, 10, 50];
+
+function bsDirWorld(toWorld, x, y, z, azDeg, elDeg) {
+  const az = Cesium.Math.toRadians(azDeg), el = Cesium.Math.toRadians(elDeg);
+  const u = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
+  const p0 = toWorld(x, y, z), p1 = toWorld(x + u[0] * 100, y + u[1] * 100, z + u[2] * 100);
+  return Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(p1, p0, new Cesium.Cartesian3()), new Cesium.Cartesian3());
+}
+
+// Base stations to draw: strongest interferers toward the victim; without a victim, an even pick of the network.
+function waveBsList() {
+  const n = interf.bsWorld.length;
+  if (!n) return [];
+  const d = interf.data;
+  const idx = [];
+  if (interf.victimWorld) {
+    const key = (i) => (d && d.contrib && d.contrib.length === n) ? -d.contrib[i]
+                                                                  : Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld);
+    for (let i = 0; i < n; i++) idx.push(i);
+    idx.sort((a, b) => key(a) - key(b));
+    return idx.slice(0, WAVE_MAX_LINKS);
+  }
+  const step = Math.max(1, Math.floor(n / WAVE_MAX_LINKS));
+  for (let i = 0; i < n && idx.length < WAVE_MAX_LINKS; i += step) idx.push(i);
+  return idx;
+}
+
+function waveFrame(axis, up, axisIsX) {       // rotation whose local X (or Z) axis is `axis`
+  const a = Cesium.Cartesian3.normalize(axis, new Cesium.Cartesian3());
+  let p = Cesium.Cartesian3.cross(up, a, new Cesium.Cartesian3());
+  if (Cesium.Cartesian3.magnitude(p) < 1e-6) p = Cesium.Cartesian3.cross(Cesium.Cartesian3.UNIT_Z, a, new Cesium.Cartesian3());
+  Cesium.Cartesian3.normalize(p, p);
+  const q = Cesium.Cartesian3.cross(a, p, new Cesium.Cartesian3());
+  // axisIsX: columns (a, p, q); else columns (p, q, a) so that local Z = axis
+  const [c0, c1, c2] = axisIsX ? [a, p, q] : [p, q, a];
+  return Cesium.Quaternion.fromRotationMatrix(new Cesium.Matrix3(
+    c0.x, c1.x, c2.x, c0.y, c1.y, c2.y, c0.z, c1.z, c2.z));
+}
+
+function clearWaves(kind) {
+  for (const e of waves.ents[kind]) viewer.entities.remove(e);
+  waves.ents[kind] = [];
+}
+
+function waveStatus(msg) { setStatus(msg); viewer.scene.requestRender(); }
+
+function setFresnel(on) {
+  waves.on.fresnel = !!on;
+  clearWaves("fresnel");
+  const btn = document.getElementById("btnFresnel");
+  const w = waves.data;
+  const near = (i) => interf.victimWorld && Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld) <= 200000;
+  const list = waves.on.fresnel ? waveBsList().filter(near) : [];
+  const usable = !!(w && interf.victimWorld && list.length);
+  if (btn) btn.classList.toggle("on", waves.on.fresnel && usable);
+  if (!waves.on.fresnel) { viewer.scene.requestRender(); return; }
+  if (!usable) {
+    waveStatus(interf.victimWorld
+      ? "Fresnel zones are drawn for terrestrial links (up to 200 km); this victim is farther away (satellite)"
+      : "Fresnel zones need a victim system to draw the links to (choose a victim system in General)");
+    return;
+  }
+  let sample = null;
+  for (const i of list) {
+    const A = interf.bsWorld[i], B = interf.victimWorld;
+    const dist = Cesium.Cartesian3.distance(A, B);
+    const a = (dist + w.wavelength_m / 2) / 2;
+    const b = Math.sqrt(Math.max(a * a - dist * dist / 4, 0));
+    if (!sample) sample = { dist, b };
+    const mid = Cesium.Cartesian3.midpoint(A, B, new Cesium.Cartesian3());
+    const u = Cesium.Cartesian3.subtract(B, A, new Cesium.Cartesian3());
+    const up = Cesium.Cartesian3.normalize(mid, new Cesium.Cartesian3());
+    waves.ents.fresnel.push(viewer.entities.add({
+      position: mid, orientation: waveFrame(u, up, true),
+      ellipsoid: {
+        radii: new Cesium.Cartesian3(a, b * waves.exag, b * waves.exag),
+        material: Cesium.Color.fromCssColorString("#7CFC9A").withAlpha(0.13),
+        outline: true, outlineColor: Cesium.Color.fromCssColorString("#7CFC9A").withAlpha(0.55),
+        slicePartitions: 20, stackPartitions: 20, subdivisions: 24,
+      },
+    }));
+  }
+  waveStatus(`First Fresnel zone of the ${list.length} strongest links (wavelength ${(w.wavelength_m * 100).toFixed(1)} cm). ` +
+    `Strongest link: ${(sample.dist / 1000).toFixed(1)} km, radius at mid-path ${sample.b.toFixed(1)} m; ` +
+    `drawn ${waves.exag}x wider so it is visible (Alt+click changes the exaggeration; free space, no terrain)`);
+}
+
+function setFront(on) {
+  waves.on.front = !!on;
+  clearWaves("front");
+  if (waves.timer) { clearInterval(waves.timer); waves.timer = null; }
+  const btn = document.getElementById("btnWavefront");
+  const w = waves.data;
+  const list = waves.on.front ? waveBsList() : [];
+  const usable = !!(w && list.length && interf.bsBore.length);
+  if (btn) btn.classList.toggle("on", waves.on.front && usable);
+  if (!waves.on.front) { viewer.scene.requestRender(); return; }
+  if (!usable) { waveStatus("No base-station antenna to draw wavefronts for in this scene"); return; }
+  const shells = 8;
+  const cone = Math.min(Math.PI / 2, Cesium.Math.toRadians(Math.max(w.hpbw_deg, 4) * 1.2));
+  const t0 = performance.now();
+  for (const i of list) {
+    // reach: toward a nearby victim up to it; a far one (satellite) would scale everything out of sight, so cap it
+    const reach = Math.min(interf.victimWorld ? Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld) : Infinity,
+                           waves.reach * 3);
+    const spacing = reach / shells;
+    const up = Cesium.Cartesian3.normalize(interf.bsWorld[i], new Cesium.Cartesian3());
+    const orient = waveFrame(interf.bsBore[i], up, false);
+    for (let k = 0; k < shells; k++) {
+      const radii = new Cesium.CallbackProperty(() => {
+        const phase = ((performance.now() - t0) / 4000) % 1;           // schematic propagation, 4 s per spacing
+        const r = Math.max(1, (k + phase) * spacing);
+        return new Cesium.Cartesian3(r, r, r);
+      }, false);
+      waves.ents.front.push(viewer.entities.add({
+        position: interf.bsWorld[i], orientation: orient,
+        ellipsoid: {
+          radii, minimumCone: 0, maximumCone: cone,
+          material: Cesium.Color.fromCssColorString("#4FC3F7").withAlpha(0.07),
+          outline: true, outlineColor: Cesium.Color.fromCssColorString("#4FC3F7").withAlpha(0.5),
+          slicePartitions: 24, stackPartitions: 6, subdivisions: 24,
+        },
+      }));
+    }
+  }
+  waves.timer = setInterval(() => viewer.scene.requestRender(), 50);
+  waveStatus(`Wavefronts of ${list.length} base stations: constant-phase caps inside the half-power cone ` +
+    `(${w.hpbw_deg.toFixed(1)} deg), drawn every reach/${shells} (schematic spacing: the real wavelength is ` +
+    `${(w.wavelength_m * 100).toFixed(1)} cm)`);
+}
+
+function setSpread(on) {
+  waves.on.spread = !!on;
+  clearWaves("spread");
+  const btn = document.getElementById("btnSpread");
+  const w = waves.data;
+  const list = waves.on.spread ? waveBsList() : [];
+  const usable = !!(w && w.rays && w.rays.length && list.length && interf.bsDir.length);
+  if (btn) btn.classList.toggle("on", waves.on.spread && usable);
+  if (!waves.on.spread) { viewer.scene.requestRender(); return; }
+  if (!usable) { waveStatus("No antenna gain samples to draw the spreading rays"); return; }
+  const floor = -25;
+  for (const i of list) {
+    // reach: toward a nearby victim up to it; a far one (satellite) would scale everything out of sight, so cap it
+    const reach = Math.min(interf.victimWorld ? Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld) : Infinity,
+                           waves.reach * 3);
+    const up = Cesium.Cartesian3.normalize(interf.bsWorld[i], new Cesium.Cartesian3());
+    for (const [daz, del, rel] of w.rays) {
+      const dir = interf.bsDir[i](daz, del);
+      const sinEl = Cesium.Cartesian3.dot(dir, up);
+      let len = reach;
+      if (sinEl < -1e-3) len = Math.min(reach, waves.bsH / -sinEl);          // stops where it meets the ground
+      const end = Cesium.Cartesian3.add(interf.bsWorld[i], Cesium.Cartesian3.multiplyByScalar(dir, len, new Cesium.Cartesian3()),
+                                        new Cesium.Cartesian3());
+      const t = (rel - floor) / -floor;                                       // 1 at the peak, 0 at the floor
+      const [r, g, b] = jetRGB(t);
+      waves.ents.spread.push(viewer.entities.add({
+        polyline: { positions: [interf.bsWorld[i], end], width: 1.2, arcType: Cesium.ArcType.NONE,
+                    material: Cesium.Color.fromBytes(r, g, b, Math.round(70 + 150 * t)) },
+      }));
+    }
+  }
+  waveStatus(`Spreading rays of ${list.length} base stations: ${w.rays.length} directions per station sampled from the ` +
+    `engine antenna (peak ${w.peak_dbi} dBi), coloured from the peak (red) down to ${floor} dB (blue); ` +
+    `rays aimed down stop at the ground (geometric spreading, no multipath or clutter scattering)`);
+}
+
+waves.reset = function (scene) {
+  for (const k of Object.keys(waves.ents)) clearWaves(k);
+  if (waves.timer) { clearInterval(waves.timer); waves.timer = null; }
+  waves.data = (scene && scene.waves) || null;
+  waves.reach = ((scene && scene.hex_radius_m) || 1000) * 2;
+  waves.bsH = (scene && scene.bs_height_m) || 25;
+  const was = { ...waves.on };
+  setTimeout(() => {                                   // the scene is built synchronously after this reset
+    if (was.fresnel) setFresnel(true);
+    if (was.front) setFront(true);
+    if (was.spread) setSpread(true);
+  }, 0);
+};
+
+(function wireWaveButtons() {
+  const f = document.getElementById("btnFresnel");
+  if (f) f.addEventListener("click", (ev) => {
+    if (ev.altKey) {
+      waves.exag = WAVE_EXAG_STEPS[(WAVE_EXAG_STEPS.indexOf(waves.exag) + 1) % WAVE_EXAG_STEPS.length];
+      setFresnel(true);
+    } else setFresnel(!waves.on.fresnel);
+  });
+  const w = document.getElementById("btnWavefront");
+  if (w) w.addEventListener("click", () => setFront(!waves.on.front));
+  const s = document.getElementById("btnSpread");
+  if (s) s.addEventListener("click", () => setSpread(!waves.on.spread));
 })();
 
 // ── UE links (colour = SNR) with their link budget; click one to open it in the "Link budget" window
@@ -1103,7 +1306,8 @@ function renderHexSectorScene(scene) {
   if (snap.timer) { clearInterval(snap.timer); snap.timer = null; const pb = document.getElementById("btnPlay"); if (pb) pb.classList.remove("on"); }
   links.ents = []; links.data = scene.links || null;
   for (const l of interf.lines) viewer.entities.remove(l);
-  interf.lines = []; interf.bsEnts = []; interf.bsWorld = []; interf.victimWorld = null; interf.data = scene.interference || null;
+  interf.lines = []; interf.bsEnts = []; interf.bsWorld = []; interf.bsBore = []; interf.bsDir = [];
+  interf.victimWorld = null; interf.data = scene.interference || null; waves.reset(scene);
   snap.frames = scene.snapshots || null; snap.ues = []; snap.bs = scene.base_stations; snap.idx = 0;
   if (window.pyBridge && window.pyBridge.set_plots) window.pyBridge.set_plots(JSON.stringify(scene.plots || null));
   const { toWorld } = makeEnuHelpers(scene.reference);
@@ -1169,6 +1373,8 @@ function renderHexSectorScene(scene) {
     });
     interf.bsEnts.push(bsPoint);
     interf.bsWorld.push(worldPos);
+    interf.bsBore.push(bsDirWorld(toWorld, bs.x, bs.y, bsHeightM, bs.azimuth_deg, -scene.downtilt_deg));
+    interf.bsDir.push((daz, del) => bsDirWorld(toWorld, bs.x, bs.y, bsHeightM, bs.azimuth_deg + daz, -scene.downtilt_deg + del));
     const ringR = Math.max(scene.hex_radius_m * 0.06, 8);
     viewer.entities.add({
       position: groundPos,
@@ -1238,7 +1444,8 @@ function resetEngineLayers(scene) {
   if (snap.timer) { clearInterval(snap.timer); snap.timer = null; const pb = document.getElementById("btnPlay"); if (pb) pb.classList.remove("on"); }
   links.ents = []; links.data = scene.links || null;
   for (const l of interf.lines) viewer.entities.remove(l);
-  interf.lines = []; interf.bsEnts = []; interf.bsWorld = []; interf.victimWorld = null; interf.data = scene.interference || null;
+  interf.lines = []; interf.bsEnts = []; interf.bsWorld = []; interf.bsBore = []; interf.bsDir = [];
+  interf.victimWorld = null; interf.data = scene.interference || null; waves.reset(scene);
   snap.frames = null; snap.ues = []; snap.bs = scene.base_stations || []; snap.idx = 0;
   if (window.pyBridge && window.pyBridge.set_plots) window.pyBridge.set_plots(JSON.stringify(scene.plots || null));
 }

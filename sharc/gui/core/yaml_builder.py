@@ -294,6 +294,19 @@ def _get_mss_dc_data(app_state):
     return data if isinstance(data, dict) else {}
 
 
+def _apply_generic_system(app_state, system_type, result) -> None:
+    """Merge the values edited in the generic System tab over the system's default block."""
+    from core.system_schema import has_generic_tab, merge_into, section_name
+    tab = getattr(app_state, "tab_system", None)
+    if tab is None or not has_generic_tab(system_type):
+        return
+    values = tab.edited(system_type)
+    if not values:
+        return
+    block = result.setdefault(section_name(system_type), {})
+    merge_into(block, tab.specs(system_type), values)
+
+
 def build_yaml_structure(app_state):
     """
     Constrói o dicionário completo do YAML extraindo os dados em tempo real.
@@ -799,4 +812,5 @@ def build_yaml_structure(app_state):
             "channel_model": "P619"
         }
 
+    _apply_generic_system(app_state, system_type, result)
     return result

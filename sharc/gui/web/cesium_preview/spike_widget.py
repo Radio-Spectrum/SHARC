@@ -45,9 +45,8 @@ class PyBridge(QObject):
     legend_changed = Signal(str)          # JSON list of colour-scale legends the 3D view is showing
     screenshot_saved = Signal(str)        # path of a screenshot of the 3D view that was just saved
     link_selected = Signal(str)           # JSON link budget of the UE link the user clicked
-    plots_changed = Signal(str)           # JSON data for the PSD / CDF plots of the current scene
-    satellite_changed = Signal(str)       # JSON summary of the satellite footprint and the IMT interference into it
     legends_visible_changed = Signal(bool)  # the toolbar / K key hid or showed the legends
+    caps_changed = Signal(str)            # JSON: layers, analysis maps and tools the current scene offers
     resample_requested = Signal()         # "Resample" on the sites-on-water warning: draw the sites with the next seed
 
     def __init__(self, scene_provider: Optional[Callable[[str], str]] = None, parent=None):
@@ -98,17 +97,13 @@ class PyBridge(QObject):
     def set_link(self, payload: str) -> None:
         self.link_selected.emit(payload)
 
-    @Slot(str)
-    def set_plots(self, payload: str) -> None:
-        self.plots_changed.emit(payload)
-
-    @Slot(str)
-    def set_satellite(self, payload: str) -> None:
-        self.satellite_changed.emit(payload)
-
     @Slot(bool)
     def set_legends_visible(self, on: bool) -> None:
         self.legends_visible_changed.emit(on)
+
+    @Slot(str)
+    def set_caps(self, payload: str) -> None:
+        self.caps_changed.emit(payload)
 
     @Slot()
     def resample_sites(self) -> None:

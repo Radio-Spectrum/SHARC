@@ -105,7 +105,7 @@ def test_stage_click_jumps(win):
     win.workflow_strip.stage_clicked.emit("results")
     assert win.doc_tabs.currentWidget() is win.tab_results
     win.workflow_strip.stage_clicked.emit("setup")
-    assert win.current_key == "general"
+    assert win.current_key == "param:Simulation"      # Setup opens the parameter tree home
 
 
 def test_empty_states_and_about(win):
@@ -123,7 +123,7 @@ def test_empty_states_and_about(win):
 
 def test_every_learn_link_is_resolvable():
     from ui.shell.start_page import LEARN_LINKS, find_learn_link
-    assert {link.kind for link in LEARN_LINKS} <= {"help", "handbook", "manual", "url"}
+    assert {link.kind for link in LEARN_LINKS} <= {"help", "handbook", "manual", "url", "tour", "guides"}
     assert all(find_learn_link(link.key) is link for link in LEARN_LINKS)
     assert all(link.target for link in LEARN_LINKS if link.kind in ("manual", "url"))
 

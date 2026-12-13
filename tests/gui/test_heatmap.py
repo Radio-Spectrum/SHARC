@@ -124,7 +124,12 @@ def test_sector_gain_matches_the_engine_antenna_toward_each_receiver(win):
     theta = 90.0 - np.degrees(np.arctan2(1.5 - bz, np.hypot(px - bx, py - by)))
     direct = np.asarray(ant.calculate_gain(phi_vec=phi, theta_vec=theta, beams_l=np.zeros(phi.size, dtype=int)), float)
     err = np.abs(gain[:, k] - direct)
-    assert np.percentile(err, 90) < 1.5 and err.max() < 6.0        # grid interpolation only, at 3 x 2.5 deg steps
+    # grid interpolation only, at 3 x 2.5 deg steps. Near a deep array null (no gain floor, as in
+    # M.2101 and the engine default minimum_array_gain = -200) interpolating dB values is
+    # inherently off by tens of dB, so the max error is checked where the gain is within 30 dB of
+    # the peak, the part that drives the interference.
+    relevant = direct > direct.max() - 30.0
+    assert np.percentile(err, 90) < 1.5 and err[relevant].max() < 6.0
 
 
 def test_eirp_and_noise_budget_close_by_hand(win):

@@ -167,7 +167,7 @@ class App(WorkbenchMixin, QMainWindow):
         self.var_system.value_changed.connect(self._on_system_changed)
 
         self._refresh_sidebar_items()
-        self._switch_page("general", "General Settings")
+        self._open_param_home()
 
         from core.project_service import ProjectService
         self.projects = ProjectService(self)
@@ -461,6 +461,9 @@ class App(WorkbenchMixin, QMainWindow):
         act_help = QAction("Help and Parameter Guide\tF1", self)
         act_help.triggered.connect(self._toggle_help)
         m_help.addAction(act_help)
+        act_guides = QAction("Getting started guides", self)
+        act_guides.triggered.connect(lambda: self.open_getting_started())
+        m_help.addAction(act_guides)
         act_tour = QAction("Interactive tour", self)
         act_tour.triggered.connect(self.start_interactive_tour)
         m_help.addAction(act_tour)
@@ -508,6 +511,11 @@ class App(WorkbenchMixin, QMainWindow):
         if hasattr(self, "lbl_header_status_dot"):
             self.lbl_header_status_dot.setPixmap(
                 qta.icon('mdi.circle', color=t["success"]).pixmap(QSize(9, 9)))
+
+        if getattr(self, "guide_page", None) is not None:
+            self.guide_page.refresh_theme(t)
+        if getattr(self, "plots_panel", None) is not None:
+            self.plots_panel.refresh_theme(t)
 
         if hasattr(self, "btn_theme_toggle"):
             self.btn_theme_toggle.setIcon(
@@ -575,16 +583,21 @@ class App(WorkbenchMixin, QMainWindow):
         QDesktopServices.openUrl(QUrl.fromLocalFile(log_dir))
 
     def _export_publication_figures(self):
-        """Save the preview heat maps and PSD/CDF plots as 300 dpi PNG plus vector PDF/SVG."""
+        """Save the engine I/N map, the engine plots and the preview heat maps as 300 dpi PNG plus vector PDF/SVG."""
         import json
         from core import figure_export
-        embed = getattr(getattr(self, "tab_preview", None), "_cesium_embed", None)
+        preview = getattr(self, "tab_preview", None)
+        embed = getattr(preview, "_cesium_embed", None)
         raw = getattr(getattr(embed, "bridge", None), "last_scene", None)
         try:
             scene = json.loads(raw) if raw else None
         except ValueError:
             scene = None
-        if not scene:
+        runner = getattr(preview, "engine_maps", None)
+        engine = getattr(runner, "result", None)
+        if not (isinstance(engine, dict) and (engine.get("maps") or engine.get("plots"))):
+            engine = None
+        if not scene and not engine:
             self.statusBar().showMessage("Open the 3D preview first: there is no scene to export.", 8000)
             return
         folder = os.environ.get("SHARC_SCREENSHOT_DIR") or os.path.join(
@@ -592,7 +605,7 @@ class App(WorkbenchMixin, QMainWindow):
         folder = os.path.join(folder, "figures")
         try:
             from core.heat_style import load_style
-            paths = figure_export.export_figures(scene, folder, style=load_style())
+            paths = figure_export.export_figures(scene or {}, folder, style=load_style(), engine=engine)
         except Exception as exc:  # noqa: BLE001 - report, never crash the GUI
             self.statusBar().showMessage(f"Figure export failed: {exc}", 10000)
             return

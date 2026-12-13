@@ -30,11 +30,16 @@ def test_panel_keeps_valid_items_and_ignores_garbage():
     assert panel.items == []
 
 
-def test_dock_shows_and_hides_with_the_scales_on_screen(win):
+def test_detached_legend_opens_only_on_request(win):
+    """The colour bars are drawn in the 3D view; the detached window never pops up by itself."""
     bridge = win.tab_preview._cesium_embed.bridge
+    win._set_legend_dock(False)
     bridge.legend_changed.emit(json.dumps(ITEMS))
-    assert win.dock_legend.isVisible() and win.dock_legend.isFloating()
-    assert len(win.legend_panel.items) == 2
+    assert not win.dock_legend.isVisible()
+    assert len(win.legend_panel.items) == 2                    # kept up to date for when it is opened
+    win._set_legend_dock(True)
+    bridge.legend_changed.emit(json.dumps(ITEMS))
+    assert win.dock_legend.isVisible()
     bridge.legend_changed.emit("[]")
     assert not win.dock_legend.isVisible()
 

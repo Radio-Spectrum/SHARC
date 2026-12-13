@@ -38,6 +38,12 @@ try:
 except ImportError:
     pyshp = None
 
+
+def _preview_rng(data: Dict[str, Any]) -> np.random.RandomState:
+    """Seeded draw, as in core/engine_scene: the same scenario always gives the same picture (RANDOM -> 42)."""
+    seed = str((data or {}).get("general", {}).get("seed", "")).strip()
+    return np.random.RandomState(int(seed) if seed.isdigit() else 42)
+
 try:
     import geopandas as gpd
 except ImportError:
@@ -71,7 +77,7 @@ class Geometry3DMixin:
                     nc = _safe_int(
                         getattr(self.app, "macro_clusters", None), nc)
                 topo = TopologyMacrocell(intersite_distance=d, num_clusters=nc)
-                topo.calculate_coordinates()
+                topo.calculate_coordinates(_preview_rng(data))
                 xs, ys, azs = list(topo.x), list(topo.y), list(topo.azimuth)
                 # Correct hexagon size for honeycomb packing:
                 # If intersite distance is d, hex radius (center to corner) is d / sqrt(3)
@@ -80,26 +86,34 @@ class Geometry3DMixin:
                 hex_centers = list(set(zip(xs, ys)))
 
             elif topo_type == "HOTSPOT":
-                d = _coerce_float(_yaml_first(data, ("imt.hotspot.intersite_distance", "hotspot.intersite_distance",
+                d = _coerce_float(_yaml_first(data, ("imt.topology.hotspot.intersite_distance",
+                                  "imt.hotspot.intersite_distance", "hotspot.intersite_distance",
                                   "imt.topology.intersite_distance", "hotspot_intersite"), None), 1500.0)
-                if hasattr(self.app, "hotspot_intersite"):
-                    d = _safe_float(
+                hot_yaml = (((data or {}).get("imt") or {}).get("topology") or {}).get("hotspot") or {}
+                if hasattr(self.app, "hotspot_intersite") and "intersite_distance" not in hot_yaml:
+                    d = _safe_float(                        # window attributes only when the scenario lacks it
                         getattr(self.app, "hotspot_intersite", None), d)
                 nc = _coerce_int(_yaml_first(
-                    data, ("imt.hotspot.num_clusters", "hotspot.num_clusters", "hotspot_clusters"), None), 1)
-                if hasattr(self.app, "hotspot_clusters"):
+                    data, ("imt.topology.hotspot.num_clusters", "imt.hotspot.num_clusters", "hotspot.num_clusters",
+                           "hotspot_clusters"), None), 1)
+                if hasattr(self.app, "hotspot_clusters") and "num_clusters" not in hot_yaml:
                     nc = _safe_int(
                         getattr(self.app, "hotspot_clusters", None), nc)
                 p_hot = ParametersHotspot() if ParametersHotspot else None
                 if p_hot:
                     p_hot.num_hotspots_per_cell = _coerce_int(_yaml_first(
-                        data, ("imt.hotspot.num_hotspots_per_cell", "hotspot.num_hotspots_per_cell", "hotspot_num_per_cell"), None), 3)
-                    if hasattr(self.app, "hotspot_num_per_cell"):
+                        data, ("imt.topology.hotspot.num_hotspots_per_cell", "imt.hotspot.num_hotspots_per_cell",
+                               "hotspot.num_hotspots_per_cell", "hotspot_num_per_cell"), None), 3)
+                    for key in ("max_dist_hotspot_ue", "min_dist_bs_hotspot"):
+                        v = _yaml_first(data, (f"imt.topology.hotspot.{key}",), None)
+                        if v is not None:
+                            setattr(p_hot, key, _coerce_float(v, getattr(p_hot, key)))
+                    if hasattr(self.app, "hotspot_num_per_cell") and "num_hotspots_per_cell" not in hot_yaml:
                         p_hot.num_hotspots_per_cell = _safe_int(
                             getattr(self.app, "hotspot_num_per_cell", None), p_hot.num_hotspots_per_cell)
                 topo = TopologyHotspot(
                     param=p_hot, intersite_distance=d, num_clusters=nc)
-                topo.calculate_coordinates()
+                topo.calculate_coordinates(_preview_rng(data))
                 xs, ys, azs = list(topo.x), list(topo.y), list(topo.azimuth)
                 if hasattr(topo, "macrocell"):
                     hex_radius = d / math.sqrt(3)
@@ -112,7 +126,7 @@ class Geometry3DMixin:
                     getattr(self.app, "sbs_cell_radius", None), 100.0)
                 topo = TopologySingleBaseStation(
                     cell_radius=cr, num_clusters=1)
-                topo.calculate_coordinates()
+                topo.calculate_coordinates(_preview_rng(data))
                 xs, ys, azs = list(topo.x), list(topo.y), list(topo.azimuth)
 
             elif topo_type == "INDOOR":
@@ -129,7 +143,7 @@ class Geometry3DMixin:
                     p_ind.ue_indoor_percent = _safe_float(getattr(self.app, "indoor_ue_indoor_percent", None), 0.95)
                     p_ind.building_class = _coerce_str(getattr(self.app, "indoor_building_class", "TRADITIONAL"), "TRADITIONAL")
                     topo = TopologyIndoor(p_ind)
-                    topo.calculate_coordinates()
+                    topo.calculate_coordinates(_preview_rng(data))
                     xs = list(topo.x)
                     ys = list(topo.y)
                     azs = list(topo.azimuth) if len(topo.azimuth) > 0 else [0.0] * len(xs)

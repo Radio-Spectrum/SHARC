@@ -47,7 +47,7 @@ DEFAULTS: Dict[str, object] = {
     "terr_west": "-38.62", "terr_south": "-3.86", "terr_east": "-38.50", "terr_north": "-3.74",
     "terr_resolution_m": "100",
     "terr_show_relief": True,
-    "terr_show_clutter": True,
+    "terr_show_clutter": False,      # saturated land-cover colours hide the network and the heat maps
     "terr_show_hillshade": False,
     "terr_show_hydro": True,
     "terr_check_water": True,

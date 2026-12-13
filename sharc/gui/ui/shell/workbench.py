@@ -1,4 +1,4 @@
-"""Casca estilo estação de trabalho (referência: Feko, Ansys Electronics Desktop, QGIS).
+"""Casca estilo estação de trabalho de engenharia (árvore, propriedades, documentos, docks).
 
 Substitui sidebar + header + QStackedWidget por:
   - barra de ferramentas principal;
@@ -90,7 +90,7 @@ def _find_owner_layout(widget):
 
 
 class SectionWindow(QDockWidget):
-    """Janela flutuante de parâmetros (estilo HFSS): leva a seção para fora da página
+    """Janela flutuante de parâmetros: leva a seção para fora da página
     e a devolve ao fechar."""
 
     def __init__(self, title, box, placeholder, owner_layout, parent):
@@ -133,6 +133,34 @@ class ResponsiveScrollArea(QScrollArea):
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+
+# Legacy pages still built (the YAML builder reads their variables) but edited through the tree.
+# Tool pages that stay as pages (file loading, station table, map layers), shown under the engine node they feed
+DATA_TOOL_PAGES = {
+    "database": ("Data/Station database", "Database explorer"),
+    "terrain": ("Data/Terrain mesh", "Terrain and map layers"),
+}
+_DATA_TOOL_NODES = {node for node, _ in DATA_TOOL_PAGES.values()}
+LEGACY_PARAM_PAGES = {"general", "imt", "victim", "station", "system"}
+
+_PARAM_ICONS = {
+    "Simulation": "mdi.cog-outline", "IMT network": "mdi.access-point-network",
+    "Topology": "mdi.hexagon-multiple-outline", "Base station": "mdi.radio-tower",
+    "User equipment": "mdi.cellphone", "Antenna": "mdi.antenna", "Spectrum": "mdi.sine-wave",
+    "Link adaptation": "mdi.tune-vertical", "Other system": "mdi.satellite-variant",
+    "Earth station": "mdi.satellite-uplink", "Space station": "mdi.satellite", "HAPS": "mdi.airballoon",
+    "MSS space station": "mdi.satellite-variant", "MSS direct-to-device": "mdi.cellphone-wireless",
+    "Propagation": "mdi.signal-distance-variant", "Data": "mdi.database",
+    "Station database": "mdi.table-cog", "Terrain mesh": "mdi.terrain",
+}
+
+
+def param_node_icon(node: str) -> str:
+    last = node.split("/")[-1]
+    if last.endswith(" links"):
+        return "mdi.chart-timeline-variant"
+    return _PARAM_ICONS.get(last, "mdi.tune-variant")
 
 
 class WorkbenchMixin:
@@ -191,7 +219,7 @@ class WorkbenchMixin:
         self._build_scenario_dock()
         self._build_bottom_docks()
         self._build_status_bar()
-        self._build_feko_layout()
+        self._build_ribbon_layout()
         self._refresh_chrome_icons()
 
     # ------------------------------------------------------------------
@@ -301,7 +329,7 @@ class WorkbenchMixin:
         elif stage == ws.RESULTS:
             self._switch_page("results", "Analysis & Results")
         else:
-            self._switch_page("general", "General Settings")
+            self._open_param_home()
 
     # ------------------------------------------------------------------
     # Start Page
@@ -323,6 +351,22 @@ class WorkbenchMixin:
             self.doc_tabs.setCurrentWidget(page)
         else:
             self._leave_start_page()
+
+    def open_getting_started(self, guide_key: str = ""):
+        """Getting started tab: the menu of guides (one per service, plus lessons); opened on demand."""
+        page = self._doc_pages.get("guides")
+        if page is None:
+            from ui.shell.guide_page import GettingStartedPage
+            page = GettingStartedPage(self)
+            self.guide_page = page
+            at = self.doc_tabs.indexOf(self.start_page) + 1 if getattr(self, "start_page", None) else 0
+            self.doc_tabs.insertTab(at, page, qta.icon("mdi.school-outline", color=self.tk["icon"]),
+                                    "Getting started")
+            self._doc_pages["guides"] = page
+        self.doc_tabs.setCurrentWidget(page)
+        if guide_key:
+            page.select(guide_key)
+        return page
 
     def show_start_page(self):
         self.start_page.refresh_recent()
@@ -347,7 +391,7 @@ class WorkbenchMixin:
 
     def _on_blank_scenario(self):
         if self.new_project():
-            self._switch_page("general", "General Settings")
+            self._open_param_home()
             self._leave_start_page()
 
     def _open_learn(self, key: str):
@@ -357,7 +401,9 @@ class WorkbenchMixin:
         link = find_learn_link(key)
         if link is None:
             return
-        if link.kind == "tour":
+        if link.kind == "guides":
+            self.open_getting_started()
+        elif link.kind == "tour":
             self.start_interactive_tour()
         elif link.kind == "help":
             self._toggle_help()
@@ -406,10 +452,10 @@ class WorkbenchMixin:
         return self.dock_help
 
     # ------------------------------------------------------------------
-    # Layout opcional estilo Feko (ribbon + Model Status)
+    # Layout opcional em ribbon (+ Model Status)
     # ------------------------------------------------------------------
-    def _build_feko_layout(self):
-        from ui.shell.feko_layout import ModelStatusDock, build_ribbon_toolbar
+    def _build_ribbon_layout(self):
+        from ui.shell.ribbon_layout import ModelStatusDock, build_ribbon_toolbar
         self.dock_model_status = ModelStatusDock(self)
         self.addDockWidget(Qt.RightDockWidgetArea, self.dock_model_status)
         self.splitDockWidget(self.dock_properties, self.dock_model_status, Qt.Vertical)
@@ -421,16 +467,17 @@ class WorkbenchMixin:
         self._layout_mode = "classic"
         if not os.environ.get("SHARC_GUI_NO_RESTORE"):
             saved = QSettings("SHARC", "GUI").value("appearance/layout", "classic")
-            self._layout_mode = saved if saved in ("classic", "feko") else "classic"
+            saved = "ribbon" if saved == "feko" else saved   # value written by older versions
+            self._layout_mode = saved if saved in ("classic", "ribbon") else "classic"
         self._set_layout_mode(self._layout_mode, persist=False)
 
     def _set_layout_mode(self, mode, persist=True):
-        feko = mode == "feko"
-        self._layout_mode = "feko" if feko else "classic"
-        self.main_toolbar.setVisible(not feko)
-        self.ribbon_toolbar.setVisible(feko)
-        self.dock_model_status.setVisible(feko)
-        self.dock_scenario.setWindowTitle("Items" if feko else "Scenario")
+        ribbon = mode in ("ribbon", "feko")
+        self._layout_mode = "ribbon" if ribbon else "classic"
+        self.main_toolbar.setVisible(not ribbon)
+        self.ribbon_toolbar.setVisible(ribbon)
+        self.dock_model_status.setVisible(ribbon)
+        self.dock_scenario.setWindowTitle("Items" if ribbon else "Scenario")
         self._refresh_workbench_icons()
         if persist and not os.environ.get("SHARC_GUI_NO_RESTORE"):
             QSettings("SHARC", "GUI").setValue("appearance/layout", self._layout_mode)
@@ -454,6 +501,32 @@ class WorkbenchMixin:
         lines = self.messages_view.toPlainText().splitlines()[-40:]
         dock.show_result(ok, summary, detail, lines, self.tk)
         return ok
+
+    def _hide_stale_dock_tabbars(self):
+        """Qt can leave the tab bar of an earlier layout of a dock group on screen (a second 'Properties | View'
+        row over the toolbar). Keep, for each set of tabs, only the bar that sits on top of its docks."""
+        from PySide6.QtWidgets import QDockWidget, QTabBar
+        docks = {d.windowTitle(): d for d in self.findChildren(QDockWidget) if d.isVisible() and not d.isFloating()}
+        groups = {}
+        for bar in self.findChildren(QTabBar):
+            if bar.parent() is self and bar.isVisible() and bar.count():
+                groups.setdefault(tuple(bar.tabText(i) for i in range(bar.count())), []).append(bar)
+        for texts, bars in groups.items():
+            if len(bars) < 2:
+                continue
+            tops = [docks[t].geometry().top() for t in texts if t in docks]
+
+            def gap(bar):
+                bottom = bar.geometry().bottom()
+                return min((abs(top - bottom) for top in tops), default=10 ** 6)
+            keep = min(bars, key=gap)
+            for bar in bars:
+                if bar is not keep:
+                    bar.hide()
+
+    def showEvent(self, ev):                       # noqa: N802 (Qt API)
+        super().showEvent(ev)
+        QTimer.singleShot(0, self._hide_stale_dock_tabbars)
 
     def _dock_tab(self, dock):
         """(QTabBar, index) of a tabbed dock, or (None, -1) when it is not in a tab group."""
@@ -551,6 +624,7 @@ class WorkbenchMixin:
         self.scenario_tree.setIndentation(14)
         self.scenario_tree.setIconSize(QSize(16, 16))
         self.scenario_tree.setUniformRowHeights(True)
+        self.scenario_tree.setMinimumWidth(220)     # node names must not be cut ("Link adapt...")
         self.scenario_tree.itemClicked.connect(self._on_tree_clicked)
         self.scenario_tree.itemDoubleClicked.connect(self._on_tree_double_clicked)
         self.scenario_tree.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -582,7 +656,7 @@ class WorkbenchMixin:
             menu.exec(self.scenario_tree.viewport().mapToGlobal(pos))
 
     def _open_section_window(self, key, idx):
-        """Abre os parâmetros do nó em uma janela própria (como o HFSS)."""
+        """Abre os parâmetros do nó em uma janela própria."""
         boxes = self._page_sections.get(key, [])
         if idx >= len(boxes):
             return
@@ -790,6 +864,7 @@ class WorkbenchMixin:
     def _init_pages(self):
         """Cria cada página e a registra na árvore do cenário."""
         section_items = {}
+        deferred = []
         for key, label, Cls, icon, section in self.pages_config:
             try:
                 page = Cls(self)
@@ -819,6 +894,7 @@ class WorkbenchMixin:
                     self.addDockWidget(Qt.RightDockWidgetArea, self.dock_view)
                     self.tabifyDockWidget(self.dock_properties, self.dock_view)
                     self.dock_properties.raise_()
+                    QTimer.singleShot(0, self._hide_stale_dock_tabbars)
             elif key == "results":
                 self.doc_tabs.addTab(page, qta.icon(icon, color=self.tk["icon"]), "Results")
                 self._doc_pages[key] = page
@@ -831,18 +907,34 @@ class WorkbenchMixin:
                 self.stacked_widget.addWidget(scroll)
                 self._page_widgets[key] = scroll
 
+            if key in self._page_widgets and key not in ("runner", "ssh"):
+                self._page_sections[key] = top_level_sections(page)
+            deferred.append((key, label, icon, section))
+
+        def header(section):
             if section not in section_items:
                 top = QTreeWidgetItem(self.scenario_tree, [_SECTION_TITLES.get(section, section)])
                 top.setFlags(Qt.ItemIsEnabled)
                 top.setExpanded(True)
                 section_items[section] = top
-            item = QTreeWidgetItem(section_items[section], [label])
+            return section_items[section]
+
+        # Scenario parameters: the catalog tree (every engine parameter, workflow order)
+        self._build_param_tree(header("configuration"))
+        for key, label, icon, section in deferred:
+            if key in LEGACY_PARAM_PAGES:
+                continue          # built for the YAML builder only; edited through the parameter tree
+            if key in DATA_TOOL_PAGES:
+                node, label = DATA_TOOL_PAGES[key]
+                parent = self._param_items.get(node) or self._param_items.get("Data") or header(section)
+            else:
+                parent = header(section)
+            item = QTreeWidgetItem(parent, [label])
             item.setData(0, Qt.UserRole, key)
             item.setIcon(0, qta.icon(icon, color=self.tk["icon"]))
             self._nav_items[key] = (item, icon)
-            if key in self._page_widgets and key not in ("runner", "ssh"):
-                secs = top_level_sections(page)
-                self._page_sections[key] = secs
+            if key in self._page_sections:
+                secs = self._page_sections[key]
                 if len(secs) > 1:
                     for idx, box in enumerate(secs):
                         full = section_title(box)
@@ -855,8 +947,13 @@ class WorkbenchMixin:
                         child.setData(0, Qt.UserRole, key)
                         child.setData(0, Qt.UserRole + 1, idx)
 
+        self._add_sweep_item()
         self._apply_param_tooltips()
         self.scenario_tree.expandAll()
+        for key in DATA_TOOL_PAGES:            # long tool pages: sections listed on demand, not on startup
+            if key in self._nav_items:
+                self._nav_items[key][0].setExpanded(False)
+        self._refresh_param_tree()
         self._build_start_page()
         self._refresh_workflow()
         self.doc_tabs.currentChanged.connect(self._on_doc_tab_changed)
@@ -883,9 +980,9 @@ class WorkbenchMixin:
             embed.bridge.legend_changed.connect(self._on_legend_changed)
             embed.bridge.legends_visible_changed.connect(self._on_legends_visible)
             self.dock_legend.visibilityChanged.connect(self._on_legend_dock_visibility)
-            self._build_preview_panels(embed.bridge)
+            self._build_preview_panels(embed.bridge, preview)
 
-    def _build_preview_panels(self, bridge):
+    def _build_preview_panels(self, bridge, preview=None):
         """PSD / CDF plots (tab next to Messages and Jobs) and the link-budget window of the clicked link."""
         from ui.components.preview_panels import LinkBudgetPanel, PlotsPanel
         self.plots_panel = PlotsPanel()
@@ -895,8 +992,17 @@ class WorkbenchMixin:
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_plots)
         self.tabifyDockWidget(self.dock_messages, self.dock_plots)
         bridge.screenshot_saved.connect(self._on_screenshot_saved)
-        bridge.plots_changed.connect(self.plots_panel.set_payload)
-        bridge.satellite_changed.connect(self.plots_panel.set_satellite)
+        # the plots come from the engine snapshot of the scene (core/engine_maps), not from the 3D view
+        runner = getattr(preview, "engine_maps", None)
+        if runner is not None:
+            runner.result_ready.connect(self.plots_panel.set_engine)
+            runner.state_changed.connect(self.plots_panel.set_state)
+            if runner.result is not None:
+                self.plots_panel.set_engine(runner.result)
+        style = getattr(preview, "heat_style", None)
+        if style is not None:
+            self.plots_panel.set_threshold(style.threshold_on, style.threshold_db)
+        self.plots_panel.refresh_theme(self.tk)
 
         self.link_panel = LinkBudgetPanel()
         self.dock_link = QDockWidget("Link budget", self)
@@ -950,7 +1056,10 @@ class WorkbenchMixin:
         if not self.legend_panel.items or self._legends_hidden:
             self._set_legend_dock(False)
             return
-        self._set_legend_dock(True)
+        # The colour bars are drawn inside the 3D view; this detached window only opens on request
+        # (View > Legend), never by itself.
+        if not self.dock_legend.isVisible():
+            return
         self.dock_legend.adjustSize()
         if not self._legend_placed:                         # first time: bottom-left of the 3D scene
             from PySide6.QtCore import QPoint
@@ -983,10 +1092,14 @@ class WorkbenchMixin:
         """Filtra as linhas de parâmetros da página atual."""
         from ui.components.properties import filter_sections
         key = getattr(self, "current_key", None)
+        page = getattr(self, "_param_pages", {}).get(key)
+        if page is not None:
+            page.filter(text)
+            return
         filter_sections(self._page_sections.get(key, []), text)
 
     def _show_sections(self, key, idx, label):
-        """Mostra só a seção `idx` da página (None = todas), como o painel de propriedades do HFSS."""
+        """Mostra só a seção `idx` da página (None = todas), como num painel de propriedades."""
         self._section_filter[key] = idx
         parent_item = self._nav_items.get(key, (None, None))[0]
         page_label = parent_item.text(0) if parent_item is not None else label
@@ -1028,7 +1141,87 @@ class WorkbenchMixin:
     def _refresh_sidebar_items(self):
         visible = self._get_visible_page_keys()
         for key, (item, _icon) in self._nav_items.items():
+            if key.startswith("param:") or key in LEGACY_PARAM_PAGES:
+                continue          # the parameter tree follows the engine's own visibility rules
             item.setHidden(key not in visible)
+
+    # ------------------------------------------------------------------
+    # Parameter tree (core/params): one node per group of engine parameters
+    # ------------------------------------------------------------------
+    def _build_param_tree(self, header):
+        from core.params.binding import ParamBinding
+        from core.params.catalog import nodes, specs_of
+        from ui.params.param_page import ParamPage
+        self.param_binding = ParamBinding(self)
+        model = self.param_binding.model
+        self._param_items = {}
+        self._param_icon_items = []
+        self._param_pages = {}
+        self._param_node_specs = {}
+        for node in nodes():
+            parts = node.split("/")
+            parent = header
+            for depth in range(1, len(parts) + 1):
+                sub = "/".join(parts[:depth])
+                item = self._param_items.get(sub)
+                if item is None:
+                    item = QTreeWidgetItem(parent, [parts[depth - 1]])
+                    item.setToolTip(0, " › ".join(parts[:depth]))
+                    glyph = param_node_icon(sub)
+                    item.setIcon(0, qta.icon(glyph, color=self.tk["icon"]))
+                    self._param_icon_items.append((item, glyph))
+                    item.setFlags(Qt.ItemIsEnabled)       # selectable only when it has a page
+                    self._param_items[sub] = item
+                parent = item
+            key = f"param:{node}"
+            page = ParamPage(model, node, commit=self.param_binding.commit)
+            page.error.connect(lambda msg: self.statusBar().showMessage(msg, 6000))
+            self.stacked_widget.addWidget(page)
+            self._page_widgets[key] = page
+            self._param_pages[key] = page
+            self._param_node_specs[node] = [s.key for s in specs_of(node)]
+            item = self._param_items[node]
+            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            item.setData(0, Qt.UserRole, key)
+            self._nav_items[key] = (item, param_node_icon(node))
+        self._param_refresh_pending = False
+        model.subscribe(self._schedule_param_tree_refresh)
+
+    def _open_param_home(self):
+        """First page of the scenario: Simulation in the parameter tree (legacy General page as fallback)."""
+        if "param:Simulation" in getattr(self, "_page_widgets", {}):
+            self._switch_page("param:Simulation", "Simulation")
+        else:
+            self._switch_page("general", "General Settings")
+
+    def _schedule_param_tree_refresh(self, *_):
+        if not self._param_refresh_pending:
+            self._param_refresh_pending = True
+            QTimer.singleShot(0, self._refresh_param_tree)
+
+    def _refresh_param_tree(self):
+        """Hide nodes whose parameters the engine does not read for the current choices."""
+        self._param_refresh_pending = False
+        model = self.param_binding.model
+        shown = {node: any(model.visible(k) for k in keys) for node, keys in self._param_node_specs.items()}
+        for sub, item in self._param_items.items():
+            visible = any(v for node, v in shown.items() if node == sub or node.startswith(sub + "/"))
+            if sub == "Data" or sub in _DATA_TOOL_NODES:
+                visible = True    # also holds the Database and Terrain tool pages
+            item.setHidden(not visible)
+
+    def _add_sweep_item(self):
+        """Simulation > Parameter sweep: the sweep section of the legacy General page."""
+        secs = self._page_sections.get("general", [])
+        idx = next((i for i, b in enumerate(secs) if "sweep" in section_title(b).lower()), None)
+        parent = self._param_items.get("Simulation")
+        if idx is None or parent is None:
+            return
+        item = QTreeWidgetItem(parent, ["Parameter sweep"])
+        item.setIcon(0, qta.icon("mdi.chart-timeline-variant", color=self.tk["icon"]))
+        item.setData(0, Qt.UserRole, "general")
+        item.setData(0, Qt.UserRole + 1, idx)
+        self._nav_items["general"] = (item, "mdi.chart-timeline-variant")
 
     def _toggle_sidebar(self):
         self.dock_scenario.setVisible(not self.dock_scenario.isVisible())
@@ -1046,7 +1239,7 @@ class WorkbenchMixin:
             act.setIcon(qta.icon(glyph, color=t.get(role, t["icon"])))
         for key, (item, icon) in getattr(self, "_nav_items", {}).items():
             item.setIcon(0, qta.icon(icon, color=t["icon"]))
-        for item, glyph in getattr(self, "_section_icon_items", []):
+        for item, glyph in getattr(self, "_section_icon_items", []) + getattr(self, "_param_icon_items", []):
             item.setIcon(0, qta.icon(glyph, color=t["icon"]))
         if getattr(self, "btn_help", None) is not None:
             self._style_help_button()
@@ -1072,7 +1265,7 @@ class WorkbenchMixin:
                 m_view.addAction(dock.toggleViewAction())
         m_view.addSeparator()
         m_layout = m_view.addMenu("Layout")
-        for mode, text in (("classic", "Classic"), ("feko", "Ribbon (Feko style)")):
+        for mode, text in (("classic", "Classic"), ("ribbon", "Ribbon")):
             a = QAction(text, self)
             a.triggered.connect(lambda _=False, m=mode: self._set_layout_mode(m))
             m_layout.addAction(a)

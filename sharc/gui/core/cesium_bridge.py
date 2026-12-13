@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import numpy as np
 
@@ -63,6 +63,29 @@ def _footprint_boundary_lla(sx: float, sy: float, sz: float, bw_deg: float, n: i
     pts_arr = np.array(pts)
     lat, lon, _ = ecef_to_lla(pts_arr[:, 0], pts_arr[:, 1], pts_arr[:, 2])
     return [{"lat_deg": float(a), "lon_deg": float(b)} for a, b in zip(lat, lon)]
+
+
+def _share_ground(imt: Dict[str, Any], system: Dict[str, Any]) -> None:
+    """Both parts of a composite scene use the engine's one local frame: when the terrain puts the IMT reference on
+    the ground, the victim reference at the same point must follow, or the victim floats or sinks by the difference."""
+    ri, rs = imt.get("reference"), system.get("reference")
+    if not (isinstance(ri, dict) and isinstance(rs, dict)):
+        return
+    same = (abs(float(ri.get("lat_deg", 0)) - float(rs.get("lat_deg", 0))) < 1e-9
+            and abs(float(ri.get("lon_deg", 0)) - float(rs.get("lon_deg", 0))) < 1e-9)
+    if same:
+        rs["alt_m"] = ri.get("alt_m", rs.get("alt_m"))
+
+
+def _es_models(engine) -> Optional[Dict[str, Any]]:
+    """Earth-station pedestal and reflector sized from the engine (core/station_models), or None."""
+    if engine is None or getattr(engine, "system", None) is None:
+        return None
+    try:
+        from core import station_models
+        return station_models.es_models(engine)
+    except Exception:  # noqa: BLE001 - decoration only
+        return None
 
 
 class CesiumBridgeMixin:
@@ -303,7 +326,9 @@ class CesiumBridgeMixin:
 
         z0 = float(local.bs_height_m)
         engine = getattr(self, "_current_engine", None)
-        if engine is not None and engine.system is not None                 and str(engine.params.general.system).upper() == "SINGLE_EARTH_STATION":
+        is_engine_es = (engine is not None and engine.system is not None
+                        and str(engine.params.general.system).upper() == "SINGLE_EARTH_STATION")
+        if is_engine_es:
             g = engine.system.geom       # posição e apontamento reais do motor
             x0, y0, z0 = float(g.x_global[0]), float(g.y_global[0]), float(g.z_global[0])
             azimuth_deg = float(g.pointn_azim_global[0])
@@ -316,6 +341,7 @@ class CesiumBridgeMixin:
             "station": {"x": float(x0), "y": float(y0), "z": z0},
             "antenna_elevation_deg": elevation_deg,
             "antenna_azimuth_deg": azimuth_deg,
+            "models": {"es": _es_models(engine) if is_engine_es else None},
         }
 
     def _ntn_scene_dict(self, local, engine=None) -> Dict[str, Any]:
@@ -555,6 +581,7 @@ class CesiumBridgeMixin:
                 system = None
         terrain = self._terrain_block(imt)
         if system is not None:
+            _share_ground(imt, system)
             try:                                         # 3D gain lobe of the victim antenna, from the engine
                 from core import gain_lobe
                 from core.engine_scene import build_engine_scene
@@ -571,12 +598,6 @@ class CesiumBridgeMixin:
                 imt["roles"] = system["roles"] = (info or {}).get("roles")
             except Exception:  # noqa: BLE001 - decoration only
                 system["lobe"] = None
-        try:                                             # wavefront / Fresnel / spreading overlays
-            from core import wave_overlay
-            from core.engine_scene import build_engine_scene
-            imt["waves"] = wave_overlay.compute(build_engine_scene(data))
-        except Exception:  # noqa: BLE001 - decoration only
-            imt["waves"] = None
         return {"topology_type": f"{imt_type} + {sys_type}" if system else imt_type,
                 "composite": True, "imt": imt, "system": system, "terrain": terrain}
 

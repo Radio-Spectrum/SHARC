@@ -1,7 +1,6 @@
 """Start Page: the first document tab (New scenario from a template, Open / Recent projects, Learn).
 
-Modelled on the welcome pages of CAE tools (Ansys Discovery, CST "New and Recent", STK "Welcome"). The page is a
-view: it emits what the user chose and the workbench performs the action. `recent_provider` returns the recent
+The page is a view: it emits what the user chose and the workbench performs the action. `recent_provider` returns the recent
 projects (`name`, `path`, `system`, `topology`, `modified`) so the page does not depend on the project service.
 """
 from __future__ import annotations
@@ -33,11 +32,14 @@ class LearnLink:
     caption: str
     glyph: str
     hint: str
-    kind: Literal["help", "handbook", "manual", "url", "tour"]
+    kind: Literal["help", "handbook", "manual", "url", "tour", "guides"]
     target: str = ""
 
 
 LEARN_LINKS: Tuple[LearnLink, ...] = (
+    LearnLink("guides", "Getting started guides", "mdi.school-outline",
+              "Step-by-step set-up of every service SHARC models (FSS, FS, MetSat, EESS, RAS, MSS, HAPS...) "
+              "and lessons on each area", "guides"),
     LearnLink("tour", "Interactive tour", "mdi.map-marker-path", "A two-minute guided walkthrough of the interface",
               "tour"),
     LearnLink("help", "Help panel (F1)", "mdi.lifebuoy", "Explains the current page and each parameter", "help"),

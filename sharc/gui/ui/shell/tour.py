@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Any, Callable, List, Optional, Tuple
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSettings, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRegion
@@ -32,6 +32,9 @@ class TourStep:
     target: Optional[str] = None                   # attribute path on the window, e.g. "tab_general.cb_sys"
     try_it: str = ""                               # what the user can do right now
     watch: Optional[str] = None                    # attribute path of a SharcVar whose change completes the step
+    keys: Tuple[str, ...] = ()                     # parameter rows to cut out (page "param:...") and watch
+    apply: Tuple[Tuple[str, Any], ...] = ()        # engine options the "Apply suggested" button sets
+    tip: str = ""
 
 
 def build_steps() -> List[TourStep]:
@@ -42,46 +45,49 @@ def build_steps() -> List[TourStep]:
                  "minutes and uses the real interface: you can click inside the highlighted area at any time."),
         TourStep("tree", "The scenario tree",
                  "Every node is one page of parameters. Click a node and the Properties panel shows only that "
-                 "part, like in HFSS or CST. Sections group related parameters; the search box above the "
+                 "part. Sections group related parameters; the search box above the "
                  "parameters finds any of them by name or unit.",
                  target="scenario_tree"),
         TourStep("system", "1. Choose the system under study",
-                 "System Type is the other service: a single earth station, a single space station, a HAPS or "
-                 "an MSS system. Link direction says whether the IMT link under study is downlink or uplink.",
-                 page="general", target="tab_general.cb_sys",
-                 try_it="Open the list and pick a system.", watch="var_system"),
+                 "System Under Study is the other service: a single earth station, a single space station, a HAPS "
+                 "or an MSS system. The IMT link direction says whether the base stations (downlink) or the user "
+                 "equipment (uplink) transmit.",
+                 page="param:Simulation", target="dock_properties", keys=("general.system", "general.imt_link"),
+                 try_it="Open the list and pick a system."),
         TourStep("params", "2. Fill in its parameters",
-                 "Systems without a dedicated tab (HAPS, MSS) get a System Parameters page built from the "
-                 "simulator's own definitions. Number boxes accept the arrow keys and the mouse wheel while "
-                 "focused (Shift = x10, Ctrl = x0.1); Esc restores the previous value, and an invalid number "
-                 "turns red.",
-                 target="dock_properties"),
+                 "The chosen system appears under Other system, with only the parameters the engine reads for "
+                 "it. Number boxes accept the arrow keys and the mouse wheel while focused (Shift = x10, "
+                 "Ctrl = x0.1); Esc restores the previous value, and an invalid number turns red.",
+                 target="scenario_tree"),
         TourStep("imt", "3. Describe the IMT network",
-                 "Topology, base stations, user equipment, antennas and the propagation channel live under "
-                 "IMT System. The defaults are a standard macro-cell layout, so you can run first and refine "
-                 "later.",
-                 page="imt", target="dock_properties"),
+                 "Topology, spectrum, base station, user equipment and their antennas are under IMT network. "
+                 "The defaults are a standard macro-cell layout, so you can run first and refine later.",
+                 page="param:IMT network/Topology", target="dock_properties", keys=("imt.topology.type",)),
         TourStep("database", "4. Optional: real base stations",
                  "Load a base-station database to use real sites. In Stations you can switch each station "
                  "on or off and change its antenna type (array size); your original file is never modified.",
                  page="database", target="dock_properties"),
         TourStep("preview", "5. Look at the scenario",
-                 "The 3D Scene shows what the simulator will build. The toolbar on its right toggles antenna "
-                 "gain lobes, heat maps, links, interferer/victim roles, Fresnel zones, wavefronts and "
-                 "spreading rays. Antenna gain and directivity maps are under View > IMT base-station "
-                 "antenna maps.",
+                 "The 3D Scene shows what the engine builds for the first snapshot. The View panel on the right "
+                 "lists only what this scenario has: the analysis maps (the I/N map is computed by the engine), "
+                 "layers, overlays and tools.",
                  page="preview", target="doc_tabs",
-                 try_it="Try the buttons on the right edge of the scene."),
+                 try_it="Open the View panel and switch the analysis map."),
         TourStep("run", "6. Validate, run, read results",
                  "The strip at the top follows the workflow: Setup, Validate, Run, Results. Validate checks "
                  "the scenario and estimates time and disk use; Run starts the simulation (Ctrl+R) and the "
                  "Jobs panel queues several.",
                  target="workflow_strip"),
-        TourStep("help", "Help is always one key away",
-                 "F1 explains the current page and every parameter. The Handbook covers the concepts, and "
-                 "Help > Interactive tour starts this walkthrough again.",
+        TourStep("help", "Help and guides",
+                 "F1 explains the current page and every parameter. Help > Getting started has a step-by-step "
+                 "guide for every service SHARC can model (FSS, FS, MetSat, EESS, RAS, MSS, HAPS...) and lessons "
+                 "on each area; Help > Interactive tour starts this walkthrough again.",
                  target="__menubar__"),
     ]
+
+
+def _short(key: str) -> str:
+    return key.rsplit(".", 1)[-1]
 
 
 def _resolve(root: QWidget, path: Optional[str]):
@@ -108,7 +114,8 @@ def set_tour_done(done: bool) -> None:
 class TourOverlay(QWidget):
     PAD = 6
 
-    def __init__(self, win, steps: Optional[List[TourStep]] = None):
+    def __init__(self, win, steps: Optional[List[TourStep]] = None, offer_never: bool = True,
+                 heading: str = ""):
         super().__init__(win)
         self.win = win
         self.steps = steps or build_steps()
@@ -116,16 +123,22 @@ class TourOverlay(QWidget):
         self._hole = QRect()
         self._done_step = False
         self._watching = None
+        self._model_watch = None               # (model, listener) while a step watches parameter keys
+        self._scrollbar = None                 # the parameter page scrolls: the cut-out must follow
+        self._offer_never = offer_never
+        self._heading = heading
+        self.on_finished: Optional[Callable[[], None]] = None
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setFocusPolicy(Qt.StrongFocus)
 
         self.card = QFrame(self)
         self.card.setObjectName("TourCard")
-        self.card.setFixedWidth(360)
+        self.card.setFixedWidth(360 if offer_never else 420)
         self.card.setStyleSheet(
             "QFrame#TourCard { background: #20252D; border: 1px solid #3AC8E8; border-radius: 6px; }"
             "QLabel { color: #D6DBE1; } QLabel#TourTitle { color: #FFFFFF; font-size: 14px; font-weight: 600; }"
             "QLabel#TourTry { color: #F5B841; } QLabel#TourStep { color: #8C939C; }"
+            "QLabel#TourTip { color: #8C939C; font-style: italic; } QLabel#TourDone { color: #4CC38A; }"
             "QCheckBox { color: #8C939C; }")
         lay = QVBoxLayout(self.card)
         lay.setContentsMargins(14, 12, 14, 12)
@@ -140,13 +153,22 @@ class TourOverlay(QWidget):
         self.lbl_try = QLabel("")
         self.lbl_try.setObjectName("TourTry")
         self.lbl_try.setWordWrap(True)
-        for w in (self.lbl_step, self.lbl_title, self.lbl_body, self.lbl_try):
+        self.lbl_tip = QLabel("")
+        self.lbl_tip.setObjectName("TourTip")
+        self.lbl_tip.setWordWrap(True)
+        self.lbl_done = QLabel("")
+        self.lbl_done.setObjectName("TourDone")
+        self.lbl_done.setWordWrap(True)
+        for w in (self.lbl_step, self.lbl_title, self.lbl_body, self.lbl_try, self.lbl_tip, self.lbl_done):
             lay.addWidget(w)
+        self.btn_apply = QPushButton("Apply suggested settings")
+        self.btn_apply.clicked.connect(self.apply_suggested)
+        lay.addWidget(self.btn_apply)
         self.chk_never = QCheckBox("Do not offer this tour again")
         self.chk_never.setChecked(True)
         lay.addWidget(self.chk_never)
         row = QHBoxLayout()
-        self.btn_skip = QPushButton("Skip tour")
+        self.btn_skip = QPushButton("Skip tour" if offer_never else "Close guide")
         self.btn_back = QPushButton("Back")
         self.btn_next = QPushButton("Next")
         self.btn_next.setDefault(True)
@@ -180,12 +202,15 @@ class TourOverlay(QWidget):
             self.go(self.index + 1)
 
     def finish(self) -> None:
-        if self.chk_never.isChecked():
+        if self._offer_never and self.chk_never.isChecked():
             set_tour_done(True)
         self._unwatch()
+        self._highlight_rows(None, ())
         self.win.removeEventFilter(self)
         self.hide()
         self.deleteLater()
+        if self.on_finished is not None:
+            self.on_finished()
 
     def go(self, index: int) -> None:
         self.index = max(0, min(index, len(self.steps) - 1))
@@ -193,25 +218,110 @@ class TourOverlay(QWidget):
         self._unwatch()
         self._done_step = False
         if step.page:
-            label = next((lbl for key, lbl, *_ in self.win.pages_config if key == step.page), step.page)
+            if step.page.startswith("param:"):
+                label = step.page.split("/")[-1]
+            else:
+                label = next((lbl for key, lbl, *_ in self.win.pages_config if key == step.page), step.page)
             try:
                 self.win._switch_page(step.page, label)
             except Exception:  # noqa: BLE001 - a tour must never break the app
                 pass
-        self.lbl_step.setText(f"Step {self.index + 1} of {len(self.steps)}")
+        self._highlight_rows(step.page, step.keys)
+        head = f"{self._heading}  ·  " if self._heading else ""
+        self.lbl_step.setText(f"{head}Step {self.index + 1} of {len(self.steps)}")
         self.lbl_title.setText(step.title)
         self.lbl_body.setText(step.body)
         self.lbl_try.setText(("Try it: " + step.try_it) if step.try_it else "")
         self.lbl_try.setVisible(bool(step.try_it))
+        self.lbl_tip.setText(("Tip: " + step.tip) if step.tip else "")
+        self.lbl_tip.setVisible(bool(step.tip))
+        self.lbl_done.setText("")
+        self.lbl_done.setVisible(False)
+        self.btn_apply.setVisible(bool(step.apply))
+        self.btn_apply.setToolTip("\n".join(f"{k} = {v}" for k, v in step.apply))
         self.btn_back.setEnabled(self.index > 0)
         self.btn_next.setText("Finish" if self.index == len(self.steps) - 1 else "Next")
-        self.chk_never.setVisible(self.index == len(self.steps) - 1)
+        self.chk_never.setVisible(self._offer_never and self.index == len(self.steps) - 1)
         self._watch(step)
         self._relayout_timer.start()           # the page switch needs a layout pass before we can measure
         self._place()
 
+    # ------------------------------------------------------------ parameter rows of a guided step
+    def _param_page(self, page: Optional[str]):
+        return getattr(self.win, "_param_pages", {}).get(page) if page else None
+
+    def _highlight_rows(self, page: Optional[str], keys) -> None:
+        current = self._param_page(page)
+        for p in getattr(self.win, "_param_pages", {}).values():
+            p.highlight(keys if p is current else ())
+        bar = current._scroll.verticalScrollBar() if current is not None and keys else None
+        if bar is not self._scrollbar:
+            if self._scrollbar is not None:
+                try:
+                    self._scrollbar.valueChanged.disconnect(self._relayout_timer.start)
+                except (RuntimeError, TypeError):
+                    pass
+            self._scrollbar = bar
+            if bar is not None:
+                bar.valueChanged.connect(self._relayout_timer.start)
+
+    def _rows_rect(self, step: TourStep) -> QRect:
+        """The highlighted rows of the step, as one band across the parameter page (clipped to what is visible)."""
+        page = self._param_page(step.page)
+        if page is None or not step.keys:
+            return QRect()
+        view = page._scroll.viewport()
+        clip = QRect(view.mapTo(self.win, QPoint(0, 0)), view.size())
+        rect = QRect()
+        for key in step.keys:
+            row = page._rows.get(key)
+            if row is None or row.widgets[0].isHidden() or not row.widgets[0].isVisible():
+                continue
+            for w in row.widgets:
+                if w.isVisible():
+                    rect = rect.united(QRect(w.mapTo(self.win, QPoint(0, 0)), w.size()))
+        if rect.isNull():
+            return QRect()
+        rect = QRect(clip.left(), rect.top(), clip.width(), rect.height()).intersected(clip)
+        return rect.adjusted(-self.PAD, -self.PAD, self.PAD, self.PAD).intersected(self.rect())
+
+    def apply_suggested(self) -> None:
+        step = self.steps[self.index]
+        binding = getattr(self.win, "param_binding", None)
+        if binding is None or not step.apply:
+            return
+        errors = []
+        self._applying = True                  # our own change is not the user's action
+        try:
+            for key, value in step.apply:
+                try:
+                    binding.commit(key, value)
+                except Exception as exc:  # noqa: BLE001 - shown on the card, the guide goes on
+                    errors.append(f"{key}: {exc}")
+        finally:
+            self._applying = False
+        # the choice can reveal new rows (a pattern's own parameters): cut them out too
+        self._highlight_rows(step.page, step.keys)
+        self.lbl_done.setText(("Could not apply " + "; ".join(errors)) if errors else
+                              "Applied: " + ", ".join(f"{_short(k)} = {v}" for k, v in step.apply))
+        self.lbl_done.setVisible(True)
+        self._relayout_timer.start()
+        self._place()
+
     # ------------------------------------------------------------ watching the user's action
     def _watch(self, step: TourStep) -> None:
+        model = getattr(getattr(self.win, "param_binding", None), "model", None)
+        if step.keys and model is not None:
+            keys = set(step.keys)
+
+            def listener(key, _value):
+                if getattr(self, "_applying", False):
+                    return
+                if key is None or key in keys:
+                    self._on_user_action()
+                    self._relayout_timer.start()
+            model.subscribe(listener)
+            self._model_watch = (model, listener)
         var = _resolve(self.win, step.watch)
         if var is None or not hasattr(var, "value_changed"):
             return
@@ -219,6 +329,10 @@ class TourOverlay(QWidget):
         var.value_changed.connect(self._on_user_action)
 
     def _unwatch(self) -> None:
+        if self._model_watch is not None:
+            model, listener = self._model_watch
+            model.unsubscribe(listener)
+            self._model_watch = None
         if self._watching is not None:
             try:
                 self._watching.value_changed.disconnect(self._on_user_action)
@@ -242,6 +356,9 @@ class TourOverlay(QWidget):
         return False
 
     def _target_rect(self) -> QRect:
+        rows = self._rows_rect(self.steps[self.index])
+        if not rows.isNull():
+            return rows
         w = _resolve(self.win, self.steps[self.index].target)
         if w is None or not w.isVisible():
             return QRect()
@@ -250,9 +367,14 @@ class TourOverlay(QWidget):
 
     def _place(self) -> None:
         self._hole = self._target_rect()
-        self.card.adjustSize()
-        cw, ch = self.card.width(), self.card.sizeHint().height()
-        self.card.resize(cw, ch)
+        # Word-wrapped labels: the height must be computed for the card's real width, or the
+        # last lines of a long step are cut off (sizeHint() assumes another width).
+        lay = self.card.layout()
+        lay.activate()
+        cw = self.card.width()
+        ch = lay.totalHeightForWidth(cw) if lay.hasHeightForWidth() else self.card.sizeHint().height()
+        ch = max(ch, self.card.minimumSizeHint().height())
+        self.card.setFixedHeight(ch)
         r, m = self.rect(), 16
         if self._hole.isNull():
             pos = QPoint((r.width() - cw) // 2, (r.height() - ch) // 2)

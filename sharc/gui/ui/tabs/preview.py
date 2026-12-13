@@ -190,8 +190,6 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
 
         right_layout.addWidget(frm_vis)
 
-        right_layout.addWidget(self._build_heat_style_group())
-        right_layout.addWidget(self._build_footprint_group())
 
         # --- 3. Supported Types ---
         frm_catalog = QGroupBox("Visible Before Run")
@@ -244,6 +242,16 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
 
         right_layout.addStretch()
         self.right_scroll.setWidget(right_panel)
+        # The old control column above keeps the YAML / summary / catalogue texts other code reads; the dock shows
+        # the Scene panel (only what the current scene offers) instead.
+        from ui.preview.engine_map_runner import EngineMapRunner
+        from ui.preview.scene_panel import ScenePanel
+        self.scene_panel = ScenePanel(self)
+        self.controls_panel = self.scene_panel
+        self.engine_maps = EngineMapRunner(self._run_js, self)
+        self.engine_maps.state_changed.connect(self.scene_panel.set_engine_state)
+        if self._cesium_embed is not None:
+            self._cesium_embed.bridge.caps_changed.connect(self.scene_panel.set_caps)
 
         self._update_supported_catalog("", "")
         self.refresh()
@@ -572,12 +580,20 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         elev.valueChanged.connect(apply)
         return box
 
+    def _run_js(self, code: str) -> None:
+        view = getattr(self._cesium_embed, "view", None)
+        if view is not None:
+            view.page().runJavaScript(code)
+
     def _push_heat_style(self, *_):
         """Send the chosen heat-map style to the 3D view (it redraws the visible map)."""
         embed = self._cesium_embed
         style = getattr(self, "heat_style", None)
         if embed is not None and style is not None:
             embed.view.page().runJavaScript(f"setHeatStyle({style.to_js()});")
+        panel = getattr(self.window(), "plots_panel", None)
+        if panel is not None and style is not None:          # the I/N protection level is shared with the plots
+            panel.set_threshold(style.threshold_on, style.threshold_db)
 
     def _draw_preview(self):
         data = self._current_yaml()
@@ -591,6 +607,8 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
             self._cesium_embed.show()
             try:
                 self._cesium_embed.request_scene("SCENARIO")
+                if getattr(self, "engine_maps", None) is not None:
+                    self.engine_maps.request(data)
                 self._schedule_site_check()
             except Exception as e:
                 print(f"[PreviewTab] CesiumJS render failed: {e}")

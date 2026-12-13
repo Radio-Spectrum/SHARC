@@ -1,4 +1,4 @@
-"""Optional "Feko-style" workbench layout: a tabbed ribbon with captioned groups of large buttons, plus a Model Status
+"""Optional ribbon workbench layout: a tabbed ribbon with captioned groups of large buttons, plus a Model Status
 panel. It only adds widgets and hides/shows existing ones; every button calls a slot the classic layout already has.
 """
 import qtawesome as qta
@@ -166,7 +166,7 @@ class Ribbon(QTabWidget):
 
 
 class ModelStatusDock(QDockWidget):
-    """Feko's Model Status panel: whether the model builds, and the latest messages."""
+    """Model Status panel: whether the model builds, and the latest messages."""
 
     def __init__(self, parent=None):
         super().__init__("Model Status", parent)

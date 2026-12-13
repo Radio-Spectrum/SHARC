@@ -82,7 +82,8 @@ def test_tile_server_serves_png_and_float_tiles(tiles, win):
 
 def test_terrain_tab_exposes_stream_settings(win):
     info = win.tab_terrain.overlay_info()
-    assert info["mode"] == "stream" and info["relief"] and info["clutter"] and info["hydro"]
+    assert info["mode"] == "stream" and info["relief"] and info["hydro"]
+    assert info["clutter"] is False          # land cover is off by default: it hides the network and maps
     win.tab_terrain.state.get("terr_stream").set(False)
     assert win.tab_terrain.overlay_info() is None
 

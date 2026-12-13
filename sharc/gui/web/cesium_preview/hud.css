@@ -170,3 +170,16 @@ body.placing #cesiumContainer { cursor: crosshair; }
 #loadScreen.soft .card { background: rgba(20, 26, 38, 0.92); border: 1px solid #2A3446; border-radius: 8px; padding: 16px 22px 8px; }
 @keyframes lsspin { to { transform: rotate(360deg); } }
 @keyframes lspulse { 50% { opacity: 0.35; } }
+
+/* The vertical tool strip is gone: layers, maps and tools live in the Scene panel of the application.
+   Only Home and 2D/3D stay in the view, as a small row. */
+#hudTools { flex-direction: row; top: 10px; right: 10px; }
+#hudTools button:not(#btnHome):not(#btnMode) { display: none !important; }
+
+/* In-view colour bars; the layer list moved to the Scene panel */
+#hudLegend { display: none !important; }
+#hudColorbars { position: absolute; left: 10px; bottom: 34px; padding: 6px 10px 4px; display: none; min-width: 230px; }
+#hudColorbars .cb + .cb { margin-top: 8px; }
+#hudColorbars .cbTitle { font-size: 11px; color: var(--text); margin-bottom: 3px; }
+#hudColorbars .cbBar { height: 9px; border: 1px solid rgba(255,255,255,0.25); }
+#hudColorbars .cbTicks { display: flex; justify-content: space-between; font: 10px Consolas, monospace; color: var(--muted); margin-top: 2px; }

@@ -1,0 +1,3000 @@
+{
+ "EarthStationGeometry": {
+  "height": {
+   "advanced": false,
+   "help": "Height of the earth station antenna above ground level. Used to set the vertical position of the antenna, added to the site ground altitude for fixed geographic locations.",
+   "label": "Antenna Height",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  }
+ },
+ "FixedOrUniformDist": {
+  "fixed": {
+   "advanced": false,
+   "help": "Constant numeric value used when the type is set to FIXED. The simulator applies this value directly instead of sampling from a uniform distribution.",
+   "label": "Fixed Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "type": {
+   "advanced": false,
+   "help": "Selects how the parameter value is determined: a fixed constant (FIXED), sampled from a uniform distribution (UNIFORM_DIST), or antenna pointing toward the IMT topology reference center in the station frame (POINTING_AT_IMT_CENTER). The engine validates and evaluates only the configuration matching this selection.",
+   "label": "Distribution Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "Location": {
+  "type": {
+   "advanced": false,
+   "help": "Method used to place the station: fixed Cartesian coordinates (FIXED), fixed geographic coordinates (FIXED_GEO), cell-based distribution (CELL), network-based distribution (NETWORK), or uniform distribution within a circle (UNIFORM_DIST). The engine uses this choice to select and validate the corresponding location parameters.",
+   "label": "Location Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "LocationDistributed": {
+  "min_dist_to_bs": {
+   "advanced": false,
+   "help": "Minimum distance from a base station for a distributed station location. Used to constrain placement so the station is not positioned closer than this distance to a base station.",
+   "label": "Min Distance to Base Station",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  }
+ },
+ "LocationDistributedWithinCircle": {
+  "max_dist_to_center": {
+   "advanced": false,
+   "help": "Maximum radial distance from the center of the placement circle. The engine uses this value as the outer boundary when distributing station locations within the circle.",
+   "label": "Maximum Distance to Center",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "min_dist_to_center": {
+   "advanced": false,
+   "help": "Minimum radial distance from the center of the placement circle. The engine uses this value as the inner boundary when distributing station locations within the circle.",
+   "label": "Minimum Distance to Center",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  }
+ },
+ "LocationFixed": {
+  "lat_deg": {
+   "advanced": false,
+   "help": "Latitude difference between the space station and the earth station. The engine uses it to place the stations at a fixed relative location.",
+   "label": "Latitude Difference",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "long_deg": {
+   "advanced": false,
+   "help": "Longitude difference between the space station and the earth station. The engine uses it to place the stations at a fixed relative location.",
+   "label": "Longitude Difference",
+   "max": 360,
+   "min": -360,
+   "unit": "deg"
+  },
+  "x": {
+   "advanced": false,
+   "help": "X-axis coordinate of the fixed location in the simulation plane. The engine uses it with the Y coordinate to position the station at a fixed point.",
+   "label": "X Coordinate",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "y": {
+   "advanced": false,
+   "help": "Y-axis coordinate of the fixed location in the simulation plane. The engine uses it with the X coordinate to position the station at a fixed point.",
+   "label": "Y Coordinate",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  }
+ },
+ "LocationFixedGeo": {
+  "altitude": {
+   "advanced": false,
+   "help": "Ground altitude of the fixed station site. The station antenna is positioned at its configured antenna height above this ground level.",
+   "label": "Ground Altitude",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "latitude": {
+   "advanced": false,
+   "help": "Geographic latitude of the fixed station site, from -90 to 90 degrees. Used to define the station's fixed geographic position.",
+   "label": "Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "longitude": {
+   "advanced": false,
+   "help": "Geographic longitude of the fixed station site, from -180 to 180 degrees. Used to define the station's fixed geographic position.",
+   "label": "Longitude",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  }
+ },
+ "ParamatersDL": {
+  "attenuation_factor": {
+   "advanced": true,
+   "help": "Dimensionless scaling factor representing implementation losses in the attenuated Shannon formula for IMT downlink links. The engine multiplies theoretical spectral efficiency by this factor when mapping downlink SINR to throughput.",
+   "label": "Attenuation Factor",
+   "max": 1.0,
+   "min": 0.0,
+   "unit": ""
+  },
+  "sinr_max": {
+   "advanced": true,
+   "help": "Upper Signal-to-Interference-plus-Noise Ratio threshold for IMT downlink throughput estimation. The engine caps downlink SINR at this value so spectral efficiency saturates at the highest supported modulation and coding scheme.",
+   "label": "Maximum SINR",
+   "max": null,
+   "min": null,
+   "unit": "dB"
+  },
+  "sinr_min": {
+   "advanced": true,
+   "help": "Lower Signal-to-Interference-plus-Noise Ratio threshold required for an IMT downlink connection. When downlink SINR falls below this limit, the engine evaluates the link throughput as zero.",
+   "label": "Minimum SINR",
+   "max": null,
+   "min": null,
+   "unit": "dB"
+  }
+ },
+ "ParametersAntenna": {
+  "gain": {
+   "advanced": false,
+   "help": "Peak isotropic gain of the antenna. Required for all non-array patterns and passed down to antenna sub-model parameters.",
+   "label": "Antenna Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "pattern": {
+   "advanced": false,
+   "help": "Radiation pattern model used to evaluate directional antenna gain. Selects which model-specific sub-parameters are validated and used in the simulation.",
+   "label": "Antenna Radiation Pattern",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersAntennaImt": {
+  "adjacent_antenna_model": {
+   "advanced": false,
+   "help": "Selects the antenna model ('BEAMFORMING' or 'SINGLE_ELEMENT') used for adjacent-channel compatibility studies. Determines whether adjacent-band calculations apply the full beamforming array or a single antenna element.",
+   "label": "Adjacent Antenna Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "downtilt": {
+   "advanced": false,
+   "help": "Mechanical downward tilt angle of the base station antenna array. The simulator applies this tilt when orienting the antenna pattern relative to the horizon.",
+   "label": "Mechanical Downtilt",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "element_am": {
+   "advanced": false,
+   "help": "Front-to-back ratio (maximum horizontal attenuation) of a single antenna element. The engine uses it to cap horizontal off-axis attenuation in the element radiation pattern.",
+   "label": "Element Front-to-Back Ratio",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "element_horiz_spacing": {
+   "advanced": false,
+   "help": "Horizontal spacing between adjacent elements in the antenna array, expressed in wavelengths. Used to compute the array factor of the beamforming radiation pattern.",
+   "label": "Horizontal Element Spacing",
+   "max": null,
+   "min": 0,
+   "unit": "lambda"
+  },
+  "element_max_g": {
+   "advanced": false,
+   "help": "Maximum transmit or receive gain of a single antenna element. The simulator uses it as the peak boresight gain when evaluating the element and composite array patterns.",
+   "label": "Maximum Element Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "element_pattern": {
+   "advanced": false,
+   "help": "Radiation pattern model used for each individual antenna element ('M2101', 'F1336', or 'FIXED'). The engine evaluates this pattern to determine single-element gain as a function of angle.",
+   "label": "Element Radiation Pattern",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "element_phi_3db": {
+   "advanced": false,
+   "help": "Horizontal 3 dB beamwidth of a single antenna element. Used by the element pattern model to calculate horizontal off-axis attenuation.",
+   "label": "Horizontal Element Beamwidth",
+   "max": 360,
+   "min": 0,
+   "unit": "deg"
+  },
+  "element_sla_v": {
+   "advanced": false,
+   "help": "Vertical sidelobe attenuation limit of a single antenna element. The engine uses it to cap vertical off-axis attenuation in the element radiation pattern.",
+   "label": "Vertical Sidelobe Attenuation",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "element_theta_3db": {
+   "advanced": false,
+   "help": "Vertical 3 dB beamwidth of a single antenna element. Used by the element pattern model to calculate vertical off-axis attenuation.",
+   "label": "Vertical Element Beamwidth",
+   "max": 360,
+   "min": 0,
+   "unit": "deg"
+  },
+  "element_vert_spacing": {
+   "advanced": false,
+   "help": "Vertical spacing between adjacent elements in the antenna array, expressed in wavelengths. Used to compute the array factor of the beamforming radiation pattern.",
+   "label": "Vertical Element Spacing",
+   "max": null,
+   "min": 0,
+   "unit": "lambda"
+  },
+  "horizontal_beamsteering_range": {
+   "advanced": true,
+   "help": "Minimum and maximum azimuth beamsteering angles in [-180, 180), applicable to base stations. The simulator restricts horizontal electrical beamsteering to this angular interval.",
+   "label": "Horizontal Beamsteering Range",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "minimum_array_gain": {
+   "advanced": true,
+   "help": "Minimum allowed gain for the beamforming antenna array. The simulator uses this floor to bound the lowest gain returned by the beamforming antenna.",
+   "label": "Minimum Array Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "multiplication_factor": {
+   "advanced": true,
+   "help": "Multiplication factor k used to adjust the single-element radiation pattern. Controls the off-axis attenuation roll-off of the element pattern.",
+   "label": "Pattern Multiplication Factor",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "n_columns": {
+   "advanced": false,
+   "help": "Number of horizontal columns of antenna elements in the array. Used to compute the horizontal array factor and total beamforming gain.",
+   "label": "Array Columns",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "n_rows": {
+   "advanced": false,
+   "help": "Number of vertical rows of antenna elements in the array. Used to compute the vertical array factor and total beamforming gain.",
+   "label": "Array Rows",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "normalization": {
+   "advanced": true,
+   "help": "Enables or disables beamforming antenna pattern normalization. When true, the engine loads normalization data from the configured normalization file.",
+   "label": "Beamforming Normalization",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "normalization_file": {
+   "advanced": true,
+   "help": "Path to the .npz file containing beamforming normalization data. The simulator loads this file when beamforming normalization is enabled.",
+   "label": "Normalization Data File",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "vertical_beamsteering_range": {
+   "advanced": true,
+   "help": "Minimum and maximum vertical beamsteering angles measured from the zenith (0 is zenith, 90 is horizon, 180 is nadir), applicable to base stations. The simulator restricts vertical electrical beamsteering to this angular interval.",
+   "label": "Vertical Beamsteering Range",
+   "max": 180,
+   "min": 0,
+   "unit": "deg"
+  }
+ },
+ "ParametersAntennaS1528": {
+  "antenna_3_dB_bw": {
+   "advanced": false,
+   "help": "Angular width of the main lobe measured 3 dB below peak antenna gain. Used to compute the ITU-R S.1528 radiation pattern envelope.",
+   "label": "Half-Power Beamwidth",
+   "max": 180,
+   "min": 0,
+   "unit": "deg"
+  },
+  "antenna_gain": {
+   "advanced": false,
+   "help": "Maximum on-axis gain of the satellite antenna. Used as the peak reference gain for the ITU-R S.1528 radiation pattern.",
+   "label": "Peak Antenna Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "antenna_l_s": {
+   "advanced": false,
+   "help": "Required near-in side-lobe level relative to peak gain per ITU-R S.672-4. Defines the near-in side-lobe level of the ITU-R S.1528 pattern.",
+   "label": "Near-In Side-Lobe Level",
+   "max": 0,
+   "min": null,
+   "unit": "dB"
+  },
+  "bandwidth": {
+   "advanced": false,
+   "help": "Channel bandwidth of the satellite link. Required during parameter validation and used by the ITU-R S.1528 Taylor antenna pattern.",
+   "label": "Channel Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "far_out_side_lobe": {
+   "advanced": true,
+   "help": "Gain level of the far-out side lobes for the ITU-R S.1528 antenna pattern. Sets the off-axis gain floor at large angles from boresight.",
+   "label": "Far-Out Side-Lobe Level",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Center operating frequency of the satellite antenna. Required during parameter validation and used in ITU-R S.1528 pattern calculations.",
+   "label": "Satellite Center Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "l_r": {
+   "advanced": true,
+   "help": "Radial dimension of the effective radiating area of the satellite transmit antenna. Used by the ITU-R S.1528 Taylor antenna pattern.",
+   "label": "Radial Aperture Size",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "l_t": {
+   "advanced": true,
+   "help": "Transverse dimension of the effective radiating area of the satellite transmit antenna. Used by the ITU-R S.1528 Taylor antenna pattern.",
+   "label": "Transverse Aperture Size",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "major_minor_axis_ratio": {
+   "advanced": true,
+   "help": "Ratio of the major axis to the minor axis for elliptical antennas in ITU-R S.1528 Recommends 1.2. Set to 1 for circular antennas to shape the off-axis pattern envelope.",
+   "label": "Major-to-Minor Axis Ratio",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "n_side_lobes": {
+   "advanced": true,
+   "help": "Number of secondary lobes considered in the ITU-R S.1528 Taylor pattern, coinciding with roots of the Bessel function. Controls how many secondary lobes are explicitly modeled.",
+   "label": "Number of Side Lobes",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "slr": {
+   "advanced": true,
+   "help": "Difference in gain between the maximum gain and the peak of the first side lobe. Used by the ITU-R S.1528 Taylor antenna pattern to determine side-lobe suppression.",
+   "label": "Side-Lobe Ratio",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  }
+ },
+ "ParametersAntennaS672": {
+  "antenna_3_dB_bw": {
+   "advanced": false,
+   "help": "Half-power (3 dB) beamwidth angle of the antenna main lobe. The engine requires this parameter to compute the ITU-R S.672-4 off-axis radiation pattern.",
+   "label": "Half-Power Beamwidth",
+   "max": 360,
+   "min": 0,
+   "unit": "deg"
+  },
+  "antenna_gain": {
+   "advanced": false,
+   "help": "Peak boresight gain of the antenna. The engine uses it as the maximum gain reference when evaluating the ITU-R S.672-4 radiation pattern.",
+   "label": "Peak Antenna Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "antenna_l_s": {
+   "advanced": false,
+   "help": "Required near-in side-lobe level relative to the peak antenna gain, as defined in ITU-R S.672-4. The engine requires this value to determine the near-in side-lobe envelope of the radiation pattern.",
+   "label": "Near-In Side-Lobe Level",
+   "max": 0,
+   "min": null,
+   "unit": "dB"
+  }
+ },
+ "ParametersAntennaSA509": {
+  "antenna_efficiency": {
+   "advanced": false,
+   "help": "Dimensionless aperture efficiency of the antenna, expressed as a value greater than 0 and up to 1. The engine uses it with the diameter and wavelength to derive the peak gain for the ITU-R SA.509-3 radio astronomy antenna pattern.",
+   "label": "Aperture Efficiency",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  },
+  "diameter": {
+   "advanced": false,
+   "help": "Physical diameter of the radio astronomy antenna aperture. The engine uses it with the aperture efficiency and wavelength to derive the peak gain for the ITU-R SA.509-3 antenna pattern.",
+   "label": "Antenna Diameter",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "frequency": {
+   "advanced": true,
+   "help": "Operating centre frequency injected automatically from the system's own centre frequency rather than set directly by the user. The engine uses it to determine the wavelength when calculating the ITU-R SA.509-3 peak gain.",
+   "label": "Centre Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  }
+ },
+ "ParametersAntennaSubarrayImt": {
+  "element_vert_spacing": {
+   "advanced": false,
+   "help": "Vertical spacing between adjacent elements within the base station antenna subarray, expressed in wavelengths. Used by the engine to compute the subarray vertical radiation pattern.",
+   "label": "Element Vertical Spacing",
+   "max": null,
+   "min": 0,
+   "unit": "lambda"
+  },
+  "eletrical_downtilt": {
+   "advanced": false,
+   "help": "Electrical downtilt angle of the antenna subarray, where electrical tilt equals -1 times downtilt. Used by the engine to steer the subarray vertical radiation pattern downward.",
+   "label": "Subarray Electrical Downtilt",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "is_enabled": {
+   "advanced": false,
+   "help": "Enables the IMT antenna subarray model defined in R23-WP5D-C-0413, Annex 4.2. When enabled, the engine applies the configured subarray parameters to the antenna array.",
+   "label": "Enable Subarray",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "n_rows": {
+   "advanced": false,
+   "help": "Number of vertical rows of antenna elements grouped in each subarray. Used by the engine to calculate the subarray radiation pattern.",
+   "label": "Subarray Rows",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  }
+ },
+ "ParametersAntennaWithDiameter": {
+  "antenna_gain": {
+   "advanced": false,
+   "help": "Maximum isotropic gain of the antenna. Required by diameter-based antenna models to compute the radiation pattern.",
+   "label": "Antenna Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "diameter": {
+   "advanced": false,
+   "help": "Physical aperture diameter of the antenna. Must be a positive number and is used with frequency and gain to compute the antenna radiation pattern.",
+   "label": "Antenna Diameter",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Operating frequency of the antenna. Used together with the antenna diameter and gain to compute the radiation pattern.",
+   "label": "Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  }
+ },
+ "ParametersAntennaWithEnvelopeGain": {
+  "antenna_gain": {
+   "advanced": false,
+   "help": "Peak boresight gain of the antenna relative to an isotropic radiator. The simulator uses it with the antenna pattern model to compute directional gain for link and interference calculations.",
+   "label": "Antenna Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "envelope_gain": {
+   "advanced": false,
+   "help": "Gain value defining the antenna radiation pattern envelope. The simulator uses it alongside the antenna gain in antenna models that require an envelope gain parameter.",
+   "label": "Envelope Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  }
+ },
+ "ParametersAntennaWithFreq": {
+  "frequency": {
+   "advanced": false,
+   "help": "Operating frequency for the antenna configuration. Used in frequency-dependent antenna pattern calculations.",
+   "label": "Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  }
+ },
+ "ParametersBS": {
+  "adjacent_ch_leak_ratio": {
+   "advanced": false,
+   "help": "Ratio of the IMT base station's transmitted power in the assigned channel to the power leaked into an adjacent channel. Used to calculate adjacent-channel emissions when adjacent_ch_emissions is set to \"ACLR\".",
+   "label": "Adjacent Channel Leakage Ratio",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "adjacent_ch_selectivity": {
+   "advanced": true,
+   "help": "Measure of the IMT base station receiver's ability to reject signals in adjacent channels. Used to attenuate adjacent-channel interference power received by the base station.",
+   "label": "Adjacent Channel Selectivity",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "conducted_power": {
+   "advanced": false,
+   "help": "Conducted radio-frequency power delivered to the base station antenna before ohmic losses and antenna gain. The simulator uses it to compute the base station's radiated transmit power.",
+   "label": "Conducted Power",
+   "max": null,
+   "min": null,
+   "unit": "dBm"
+  },
+  "height": {
+   "advanced": false,
+   "help": "Height of the IMT base station antenna above ground. Used in geometry and radio propagation calculations involving the base station.",
+   "label": "Base Station Height",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "load_probability": {
+   "advanced": false,
+   "help": "Probability, from 0 to 1, that a base station is active during a simulation snapshot. The simulator uses it to model network loading and base station transmit activity in interference calculations.",
+   "label": "Load Probability",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  },
+  "noise_figure": {
+   "advanced": false,
+   "help": "Signal-to-noise ratio degradation introduced by the IMT base station receiver chain. Used to determine the base station receiver thermal noise floor.",
+   "label": "Noise Figure",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "ohmic_loss": {
+   "advanced": true,
+   "help": "Internal RF circuit and feeder losses between the transceiver and antenna of the IMT base station. Applied in link budget calculations to account for attenuation on transmit and receive paths.",
+   "label": "Ohmic Loss",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  }
+ },
+ "ParametersCircle": {
+  "center_lat": {
+   "advanced": false,
+   "help": "Geographic latitude of the circle center. Used with the center longitude and radius to build the circular geographic polygon.",
+   "label": "Center Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "center_lon": {
+   "advanced": false,
+   "help": "Geographic longitude of the circle center. Used with the center latitude and radius to build the circular geographic polygon.",
+   "label": "Center Longitude",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "radius_km": {
+   "advanced": false,
+   "help": "Radius of the geographic circle, which must be positive. Used to expand the center point into the circular geographic polygon.",
+   "label": "Circle Radius",
+   "max": null,
+   "min": 0,
+   "unit": "km"
+  }
+ },
+ "ParametersCountries": {
+  "act_colormap_path": {
+   "advanced": true,
+   "help": "Path to the Adobe Color Table (.act) palette file for the SEDAC population raster. Used to map indexed raster color entries when reading population maps.",
+   "label": "ACT Colormap Path",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "cell_radius": {
+   "advanced": false,
+   "help": "Radius of each base station cell. Must be positive and sets the coverage sector size in topology generation and plots.",
+   "label": "Cell Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "countries_shapefile": {
+   "advanced": true,
+   "help": "Optional path to a WGS84 countries shapefile defining geographic borders. If unset, the simulator falls back to cartopy or geodatasets.",
+   "label": "Countries Shapefile",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "country_names": {
+   "advanced": false,
+   "help": "Non-empty list of country names matching the shapefile or Natural Earth dataset. Defines the geographic region where base stations are generated.",
+   "label": "Country Names",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "density_exponent": {
+   "advanced": true,
+   "help": "Exponent applied to population density weights during spatial sampling. Values greater than 1 bias base station placement toward denser areas.",
+   "label": "Density Exponent",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "density_ranges": {
+   "advanced": true,
+   "help": "Mapping of environment classes (Urban, Suburban, Rural) to minimum and maximum population density bounds in people per square kilometer. Used to filter raster pixels when a distribution type is selected.",
+   "label": "Density Ranges",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "dist_density_max": {
+   "advanced": true,
+   "help": "Optional upper population density limit in people per square kilometer for pixel filtering. Restricts base station sampling to areas below this density.",
+   "label": "Max Distribution Density",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "dist_density_min": {
+   "advanced": true,
+   "help": "Optional lower population density limit in people per square kilometer for pixel filtering. Restricts base station sampling to areas above this density.",
+   "label": "Min Distribution Density",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "dist_type": {
+   "advanced": false,
+   "help": "Optional deployment environment filter (Urban, Suburban, or Rural). When set, only raster pixels whose population density falls within the corresponding density range are sampled.",
+   "label": "Distribution Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "fixed_azimuth": {
+   "advanced": true,
+   "help": "Optional constant pointing azimuth angle applied to generated base station sectors. When unset, sector azimuth orientation is not fixed to a single angle.",
+   "label": "Fixed Azimuth",
+   "max": null,
+   "min": null,
+   "unit": "deg"
+  },
+  "height": {
+   "advanced": false,
+   "help": "Antenna height of the generated base stations above ground. Used by the topology to assign vertical coordinates to each base station.",
+   "label": "Base Station Height",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "index_nodata": {
+   "advanced": true,
+   "help": "Tuple of raster index values treated as missing or no-data entries in an indexed population raster. Pixels with these values are excluded from population-weighted sampling.",
+   "label": "Indexed No-Data Values",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "mask_inland_water": {
+   "advanced": true,
+   "help": "Whether to treat water pixel values (zero or no-data) as unpopulated areas. When enabled, inland water pixels are excluded from base station placement.",
+   "label": "Mask Inland Water",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "min_density_threshold": {
+   "advanced": true,
+   "help": "Minimum population density cutoff in people per square kilometer for spatial sampling. Raster pixels below this threshold are excluded from base station placement.",
+   "label": "Min Density Threshold",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "num_bs_total": {
+   "advanced": false,
+   "help": "Total number of base stations to generate across all selected countries. Ignored when a per-country base station count mapping is provided.",
+   "label": "Total Base Stations",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "pixel_area_method": {
+   "advanced": true,
+   "help": "Geometric method used to compute the ground area of each population raster pixel, such as spherical calculation. Used when converting pixel density values into population weights.",
+   "label": "Pixel Area Method",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "population_raster": {
+   "advanced": false,
+   "help": "Optional path to a SEDAC or equivalent population raster file used for population-weighted placement. If unset, base stations are distributed uniformly across the selected countries.",
+   "label": "Population Raster",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "population_raster_path": {
+   "advanced": true,
+   "help": "Default filesystem path to the bundled SEDAC population raster GeoTIFF. Used as the default raster source for population-based topology generation.",
+   "label": "Default Population Raster",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "raster_encoding": {
+   "advanced": true,
+   "help": "Interpretation of pixel values in the population raster: direct density in people per square kilometer or 0-255 indexed values mapped between the SEDAC minimum and maximum limits.",
+   "label": "Raster Encoding",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "rng_seed": {
+   "advanced": true,
+   "help": "Seed for the random number generator used when sampling base station locations. Ensures reproducible country topology realizations across simulation runs.",
+   "label": "Random Seed",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "sector_half_bw_deg": {
+   "advanced": true,
+   "help": "Half-width angle of each base station sector, constrained to the range (0, 180]. Used to define the angular span of sectors in topology plots.",
+   "label": "Sector Half Beamwidth",
+   "max": 180,
+   "min": 0,
+   "unit": "deg"
+  },
+  "sedac_max": {
+   "advanced": true,
+   "help": "Upper population density limit in people per square kilometer used to decode indexed SEDAC rasters. Must be greater than the SEDAC minimum density.",
+   "label": "SEDAC Max Density",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "sedac_min": {
+   "advanced": true,
+   "help": "Lower positive population density limit in people per square kilometer used to decode indexed SEDAC rasters. Sets the bottom of the scale mapped from 0-255 pixel indices.",
+   "label": "SEDAC Min Density",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "sedac_palette_mode": {
+   "advanced": true,
+   "help": "Scaling mode (logarithmic or linear) used to convert indexed SEDAC raster values into population density between the minimum and maximum bounds.",
+   "label": "SEDAC Palette Mode",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "shapefile_path": {
+   "advanced": true,
+   "help": "Default filesystem path to the bundled Natural Earth countries shapefile. Provides country boundary polygons when no custom shapefile is specified.",
+   "label": "Default Countries Shapefile",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersDatabase": {
+  "_reference_ground": {
+   "advanced": true,
+   "help": "Runtime ground altitude at the terrain computation reference point. Populated internally by the engine when real terrain is computed.",
+   "label": "Reference Ground Altitude",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "_snapshots_per_subset": {
+   "advanced": true,
+   "help": "Runtime count of consecutive simulation snapshots assigned to each database subset. Used internally to map each snapshot number to its corresponding subset.",
+   "label": "Snapshots Per Subset",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "_subset_index": {
+   "advanced": true,
+   "help": "Zero-based runtime index of the currently active database subset. Used internally to slice the loaded site and antenna parameter tables for the active snapshot.",
+   "label": "Current Subset Index",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "database_file_name": {
+   "advanced": false,
+   "help": "Path to the base-station database file in CSV or Excel format. Relative paths are resolved next to the parameter file first and then in the working directory.",
+   "label": "Database File Name",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "delimiter": {
+   "advanced": true,
+   "help": "Column separator character used when parsing CSV database files. Ignored when loading Excel files.",
+   "label": "CSV Column Delimiter",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "from_db_antenna_params": {
+   "advanced": false,
+   "help": "Loads each base station's array antenna, downtilt, and total power from the database instead of using global settings. Requires country topology sites to be loaded from the database.",
+   "label": "Database Antenna Parameters",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "from_db_topology_countries": {
+   "advanced": false,
+   "help": "Reads MACRO_COUNTRIES base-station latitudes, longitudes, azimuths, and heights from the database instead of sampling them. Requires a configured database file.",
+   "label": "Database Country Topology",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "from_db_topology_gen_macrocell": {
+   "advanced": true,
+   "help": "Legacy flag retained to reject parameter files written for the unavailable GEN_MACROCELL topology. Enabling it raises a validation error because that topology is not supported here.",
+   "label": "Database Macrocell Topology",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "num_subsets": {
+   "advanced": true,
+   "help": "Number of consecutive subsets into which the database rows are divided. Each simulation snapshot evaluates a single subset.",
+   "label": "Database Subset Count",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "use_real_terrain": {
+   "advanced": false,
+   "help": "Enables real ground altitudes for all sites and, for the ITU-R P.452 channel model, precomputes terrain-profile path loss once per run for each base station. Requires country topology sites to be loaded from the database.",
+   "label": "Use Real Terrain",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersFromCountries": {
+  "country_names": {
+   "advanced": false,
+   "help": "List of country names matching the NAME field in the country shapes file. The engine selects these countries and merges their geometries into a single border polygon.",
+   "label": "Country Names",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "country_shapes_filename": {
+   "advanced": true,
+   "help": "Path to the shapefile containing country boundary geometries. The engine loads this file to extract polygons for the specified country names.",
+   "label": "Country Shapes File",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "margin_from_border": {
+   "advanced": false,
+   "help": "Inward distance offset applied to each selected country border before merging the geometries. Positive values shrink the border inward and negative values expand it outward.",
+   "label": "Margin From Border",
+   "max": null,
+   "min": null,
+   "unit": "km"
+  }
+ },
+ "ParametersGeneral": {
+  "enable_adjacent_channel": {
+   "advanced": false,
+   "help": "Enables adjacent-channel interference modeling in the simulation. When true, the engine calculates interference between systems operating in adjacent frequency bands.",
+   "label": "Enable Adjacent Channel",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "enable_cochannel": {
+   "advanced": false,
+   "help": "Enables co-channel interference modeling in the simulation. When true, the engine calculates interference between systems sharing the same frequency band.",
+   "label": "Enable Co-Channel",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "imt_link": {
+   "advanced": false,
+   "help": "Transmission direction of the IMT network, either DOWNLINK or UPLINK. Determines whether IMT base stations or user equipment act as the active transmitters or receivers in the study.",
+   "label": "IMT Link Direction",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "num_snapshots": {
+   "advanced": false,
+   "help": "Total number of Monte Carlo simulation snapshots to execute. Higher values improve the statistical accuracy of the resulting interference distributions at the cost of longer runtime.",
+   "label": "Number of Snapshots",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "output_dir": {
+   "advanced": true,
+   "help": "Directory path where simulation results are saved. The engine uses this location as the base folder for output files.",
+   "label": "Output Directory",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "output_dir_prefix": {
+   "advanced": true,
+   "help": "Prefix string used when naming the simulation output directory. The engine uses it to construct the result folder name.",
+   "label": "Output Directory Prefix",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "overwrite_output": {
+   "advanced": true,
+   "help": "Controls whether existing simulation results in the output directory may be overwritten. When false, the engine avoids replacing previously saved outputs.",
+   "label": "Overwrite Output",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "seed": {
+   "advanced": true,
+   "help": "Integer seed used to initialize the pseudo-random number generator. Using a fixed value allows Monte Carlo simulation runs to be reproduced identically.",
+   "label": "Random Seed",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "system": {
+   "advanced": false,
+   "help": "Identifier of the non-IMT radio system evaluated in the sharing or compatibility study (for example, RAS). Must match one of the systems implemented in SHARC.",
+   "label": "System Under Study",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersHDFSS": {
+  "bs_building_entry_loss_prob": {
+   "advanced": false,
+   "help": "Probability that building entry loss is not exceeded in the ITU-R P.2109 model. Used between base stations and the HDFSS earth station when the building entry loss type is P2109_FIXED.",
+   "label": "BS Entry Loss Probability",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  },
+  "bs_building_entry_loss_type": {
+   "advanced": false,
+   "help": "Model option for building entry loss between base stations and the HDFSS earth station. Supports elevation-dependent ITU-R P.2109 with random or fixed probability (P2109_RANDOM, P2109_FIXED), or a constant per-BS loss (FIXED_VALUE).",
+   "label": "BS Building Entry Loss Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "bs_building_entry_loss_value": {
+   "advanced": true,
+   "help": "Fixed building entry loss applied per base station toward the HDFSS earth station. Used only when the building entry loss type is set to FIXED_VALUE.",
+   "label": "BS Building Entry Loss Value",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "building_loss_enabled": {
+   "advanced": false,
+   "help": "Enables or disables building entry loss in the HDFSS propagation model. When enabled, building entry loss is included in path loss calculations.",
+   "label": "Enable Building Entry Loss",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "diffraction_enabled": {
+   "advanced": true,
+   "help": "Enables or disables diffraction loss in the HDFSS propagation model. When enabled, diffraction loss is included in path loss calculations.",
+   "label": "Enable Diffraction Loss",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "es_position": {
+   "advanced": false,
+   "help": "Position of the HDFSS earth station relative to the building it is mounted on, either ROOFTOP or BUILDINGSIDE. The engine uses this setting to select the propagation geometry for the earth station.",
+   "label": "Earth Station Position",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "same_building_enabled": {
+   "advanced": true,
+   "help": "Enables or disables interference from IMT stations located at the same building as the HDFSS earth station. When enabled, the engine includes interference from same-building IMT stations.",
+   "label": "Same Building Interference",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "shadow_enabled": {
+   "advanced": false,
+   "help": "Enables or disables shadowing loss in the HDFSS propagation model. When enabled, shadowing loss is included in path loss calculations.",
+   "label": "Enable Shadowing Loss",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersHaps": {
+  "acs": {
+   "advanced": true,
+   "help": "Ability of the HAPS receiver to reject signals in an adjacent frequency channel. Used by the interference engine to attenuate adjacent-channel interference power.",
+   "label": "Adjacent Channel Selectivity",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "altitude": {
+   "advanced": false,
+   "help": "Altitude of the airborne HAPS station above mean sea level. Used to compute 3D link geometry, elevation angles, and propagation path loss.",
+   "label": "HAPS Altitude",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "antenna_gain": {
+   "advanced": false,
+   "help": "Maximum boresight gain of the HAPS antenna. Used to scale the antenna radiation pattern and to derive transmit power spectral density from EIRP spectral density.",
+   "label": "Peak Antenna Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "antenna_l_n": {
+   "advanced": true,
+   "help": "Near side-lobe level relative to peak gain required by the system design for the HAPS antenna pattern. Constrains the off-axis gain envelope with a maximum allowed value of -25 dB.",
+   "label": "Near Side-Lobe Level",
+   "max": -25,
+   "min": null,
+   "unit": "dB"
+  },
+  "antenna_pattern": {
+   "advanced": false,
+   "help": "Radiation pattern model of the airborne HAPS station, either ITU-R F.1891 or OMNI. Determines directional antenna gain as a function of off-axis angle.",
+   "label": "Antenna Pattern",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "azimuth": {
+   "advanced": false,
+   "help": "Horizontal pointing angle of the HAPS antenna boresight. Used to orient the antenna radiation pattern in the simulation coordinate system.",
+   "label": "Azimuth Angle",
+   "max": null,
+   "min": null,
+   "unit": "deg"
+  },
+  "bandwidth": {
+   "advanced": false,
+   "help": "Occupied radio-frequency bandwidth of the HAPS channel. Used to calculate total channel power and spectral overlap with other systems.",
+   "label": "Channel Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "channel_model": {
+   "advanced": false,
+   "help": "Propagation path-loss model for the HAPS link: FSPL (free-space path loss), SatelliteSimple (FSPL plus 4 dB and clutter loss), or P619 (ITU-R P.619). Selects how the engine computes link attenuation.",
+   "label": "Channel Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "earth_station_alt_m": {
+   "advanced": true,
+   "help": "Altitude of the ground IMT system used by the ITU-R P.619 propagation model. Affects atmospheric and slant-path attenuation calculations when P619 is selected.",
+   "label": "Earth Station Altitude",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "earth_station_lat_deg": {
+   "advanced": true,
+   "help": "Geographic latitude of the ground IMT system for the ITU-R P.619 propagation model. Used by P.619 to determine the atmospheric profile and slant-path attenuation.",
+   "label": "Earth Station Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "earth_station_long_diff_deg": {
+   "advanced": true,
+   "help": "Longitude difference between the ground IMT system and the space or airborne station for ITU-R P.619, positive when the station is east of the earth station. Used to compute slant-path geometry in the P.619 model.",
+   "label": "Earth Station Longitude Offset",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "eirp_density": {
+   "advanced": false,
+   "help": "Equivalent isotropically radiated power spectral density of the HAPS transmitter. Used with peak antenna gain to derive the conducted transmit power spectral density.",
+   "label": "EIRP Spectral Density",
+   "max": null,
+   "min": null,
+   "unit": "dBW/MHz"
+  },
+  "elevation": {
+   "advanced": false,
+   "help": "Vertical pointing angle of the HAPS antenna boresight (270 deg points downward toward nadir). Used to orient the antenna radiation pattern when computing off-axis gains.",
+   "label": "Elevation Angle",
+   "max": null,
+   "min": null,
+   "unit": "deg"
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Center operating frequency of the HAPS channel. Used to compute propagation loss, atmospheric attenuation, and frequency separation in interference calculations.",
+   "label": "Center Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "lat_deg": {
+   "advanced": false,
+   "help": "Geographic latitude of the airborne HAPS station. Used to specify the station position and atmospheric parameters for propagation modeling.",
+   "label": "HAPS Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "polarization_loss": {
+   "advanced": true,
+   "help": "Optional attenuation caused by polarization mismatch between the HAPS and peer station antennas. Subtracted from the link budget when specified.",
+   "label": "Polarization Loss",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "season": {
+   "advanced": true,
+   "help": "Season of the year (SUMMER or WINTER) for the ITU-R P.619 propagation model. Selects the seasonal atmospheric profile used when calculating P.619 path loss.",
+   "label": "Season",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "tx_power_density": {
+   "advanced": true,
+   "help": "Conducted transmit antenna power spectral density of the HAPS station. Overwritten on parameter load from EIRP spectral density and peak antenna gain as eirp_density - antenna_gain - 60.",
+   "label": "Transmit Power Density",
+   "max": null,
+   "min": null,
+   "unit": "dBW/MHz"
+  }
+ },
+ "ParametersHotspot": {
+  "intersite_distance": {
+   "advanced": false,
+   "help": "Distance between adjacent macro base station sites in the hotspot topology. Used by the engine to define the macro cell grid spacing for hotspot deployment.",
+   "label": "Intersite Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "max_dist_hotspot_ue": {
+   "advanced": false,
+   "help": "Maximum 2D distance between a hotspot and its associated user equipment, defining the hotspot radius. Used by the engine to bound UE placement around each hotspot.",
+   "label": "Max Hotspot-to-UE Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "min_dist_bs_hotspot": {
+   "advanced": true,
+   "help": "Minimum 2D distance allowed between a macro cell base station and a hotspot. Used by the engine to enforce a separation distance when placing hotspots around macro base stations.",
+   "label": "Min BS-to-Hotspot Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "num_clusters": {
+   "advanced": false,
+   "help": "Number of macro cell clusters in the topology, restricted to 1 or 7. Controls whether the engine generates a single cluster or a central cluster surrounded by six neighboring clusters.",
+   "label": "Number of Clusters",
+   "max": 7,
+   "min": 1,
+   "unit": ""
+  },
+  "num_hotspots_per_cell": {
+   "advanced": false,
+   "help": "Number of hotspots deployed in each macro cell sector. Used by the engine to determine how many hotspot stations to generate per sector.",
+   "label": "Hotspots per Macro Cell",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "wrap_around": {
+   "advanced": true,
+   "help": "Enables wrap-around boundary conditions across the hotspot topology. Used by the engine to avoid network edge effects when evaluating distances and interference.",
+   "label": "Wrap Around",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersImt": {
+  "adjacent_antenna_model": {
+   "advanced": true,
+   "help": "Antenna model used for IMT base stations and user equipment in adjacent-band studies (SINGLE_ELEMENT or BEAMFORMING). Passed to BS and UE antenna configurations; BEAMFORMING is not supported with SPECTRAL_MASK when ue.k is greater than 1.",
+   "label": "Adjacent Antenna Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "adjacent_ch_emissions": {
+   "advanced": false,
+   "help": "Model for IMT adjacent-channel unwanted emissions (ACLR, SPECTRAL_MASK, or OFF). Determines whether adjacent-channel leakage ratio, a spectral emission mask, or no adjacent-channel emissions are applied.",
+   "label": "Adjacent Channel Emissions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "adjacent_ch_reception": {
+   "advanced": false,
+   "help": "Adjacent-channel reception filter model applied when IMT is the victim system (ACS or OFF). Controls whether Adjacent Channel Selectivity filtering is included in interference calculations.",
+   "label": "Adjacent Channel Reception",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "bandwidth": {
+   "advanced": false,
+   "help": "Total IMT channel bandwidth in MHz. Used for frequency-domain interference calculations and passed to the BS and UE antenna models.",
+   "label": "Channel Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "channel_model": {
+   "advanced": false,
+   "help": "Propagation model used to compute IMT link path loss (FSPL, CI, UMa, UMi, TVRO-URBAN, TVRO-SUBURBAN, ABG, or P619). For NTN topologies, only FSPL and P619 are allowed.",
+   "label": "Channel Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Operating center frequency of the IMT system in MHz. Used for propagation loss and frequency separation, and passed to the BS and UE antenna models.",
+   "label": "Center Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "guard_band_ratio": {
+   "advanced": true,
+   "help": "Fraction of the IMT channel bandwidth reserved as guard bands. Reduces the usable channel bandwidth available for resource block allocation.",
+   "label": "Guard Band Ratio",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  },
+  "imt_dl_intra_sinr_calculation_disabled": {
+   "advanced": true,
+   "help": "Disables IMT intra-system SINR calculation to speed up downlink simulations when IMT is the interferer. Applies only when IMT is the interferer on the downlink and has no effect otherwise.",
+   "label": "Disable DL Intra-System SINR",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "interfered_with": {
+   "advanced": false,
+   "help": "Indicates whether the IMT system is the victim (true) or the interferer (false) in the simulation. Controls the direction of interference assessment between IMT and the other system.",
+   "label": "Interfered With",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "los_adjustment_factor": {
+   "advanced": true,
+   "help": "Line-of-sight adjustment parameter used by applicable IMT propagation channel models. Tunes the LOS evaluation within the selected channel model.",
+   "label": "LOS Adjustment Factor",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "minimum_separation_distance_bs_ue": {
+   "advanced": true,
+   "help": "Minimum allowed separation distance between an IMT base station and its user equipment. Enforces a lower distance bound when placing UEs relative to serving BSs.",
+   "label": "Min BS-UE Separation Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "noise_temperature": {
+   "advanced": true,
+   "help": "Reference thermal noise temperature of the IMT receiver in Kelvin. Used with bandwidth and receiver noise figure to calculate thermal noise power.",
+   "label": "Noise Temperature",
+   "max": null,
+   "min": 0,
+   "unit": "K"
+  },
+  "rb_bandwidth": {
+   "advanced": true,
+   "help": "Bandwidth of a single IMT resource block in MHz. Used to determine resource block count and the bandwidth allocated per active UE.",
+   "label": "Resource Block Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "shadowing": {
+   "advanced": false,
+   "help": "Enables or disables log-normal shadow fading in the IMT propagation model. When enabled, random shadowing attenuation is added to path loss calculations.",
+   "label": "Shadowing",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "spectral_mask": {
+   "advanced": false,
+   "help": "Emission spectral mask standard used for the IMT system (IMT-2020, 3GPP E-UTRA, or MSS). Applied only when adjacent channel emissions is set to SPECTRAL_MASK. The engine defines IMT-2020 for outdoor base stations only between 24.25 and 86 GHz; below that, use 3GPP E-UTRA.",
+   "label": "Spectral Mask",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "spurious_emissions": {
+   "advanced": true,
+   "help": "IMT spurious emissions power spectral density level (typically specified in dBm/MHz). Used to model out-of-band unwanted emissions in the spurious domain.",
+   "label": "Spurious Emissions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersImtMssDc": {
+  "beam_radius": {
+   "advanced": false,
+   "help": "Radius of each satellite beam footprint, calculated based on the IMT space station antenna pattern. Must be greater than zero; the engine uses it as the cell radius to compute intersite distance and propagates it to the service grid when unset.",
+   "label": "Beam Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "name": {
+   "advanced": false,
+   "help": "Identifier for the IMT MSS-DC direct-to-device satellite system. Used to name the system configuration in the simulation.",
+   "label": "System Name",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "num_beams": {
+   "advanced": false,
+   "help": "Number of beams in the satellite beam cluster layout. The engine validates that this value is 1, 7, or 19.",
+   "label": "Number of Beams",
+   "max": 19,
+   "min": 1,
+   "unit": ""
+  },
+  "orbits": {
+   "advanced": false,
+   "help": "List of orbit parameter definitions describing the satellite constellation orbits for the IMT MSS-DC system. Each entry provides orbital parameters validated and used by the engine for space station geometry.",
+   "label": "Orbit Parameters",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersImtTopology": {
+  "central_altitude": {
+   "advanced": true,
+   "help": "Altitude of the IMT network center point. Used when the other system requires coordinate transformation.",
+   "label": "Central Altitude",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "central_latitude": {
+   "advanced": true,
+   "help": "Geographic latitude of the IMT network center point. Used when the other system requires coordinate transformation.",
+   "label": "Central Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "central_longitude": {
+   "advanced": true,
+   "help": "Geographic longitude of the IMT network center point. Used when the other system requires coordinate transformation.",
+   "label": "Central Longitude",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "type": {
+   "advanced": false,
+   "help": "IMT network deployment topology such as macrocell, hotspot, indoor, single base station, NTN, MSS DC, spherical grid sampling, or country-level macrocell. Determines which nested topology parameter set is validated and used by the engine.",
+   "label": "Topology Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersIndoor": {
+  "basic_path_loss": {
+   "advanced": false,
+   "help": "Propagation model used to compute basic path loss in the indoor topology. Select between the 3GPP Indoor Hotspot Office model (INH_OFFICE) and free-space path loss (FSPL).",
+   "label": "Basic Path Loss Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "building_class": {
+   "advanced": false,
+   "help": "Building construction category used to characterize building entry loss in the indoor scenario. Select between traditional (TRADITIONAL) and thermally efficient (THERMALLY_EFFICIENT) buildings.",
+   "label": "Building Class",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "intersite_distance": {
+   "advanced": false,
+   "help": "Spacing between adjacent indoor IMT base station sites. Used by the topology generator to place cells within each building floor.",
+   "label": "Intersite Distance",
+   "max": null,
+   "min": 1,
+   "unit": "m"
+  },
+  "n_colums": {
+   "advanced": false,
+   "help": "Number of building columns in the indoor simulation grid. Combined with the number of rows, it determines the total arrangement of buildings in the scenario.",
+   "label": "Building Columns",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "n_rows": {
+   "advanced": false,
+   "help": "Number of building rows in the indoor simulation grid. Combined with the number of columns, it determines the total arrangement of buildings in the scenario.",
+   "label": "Building Rows",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "num_cells": {
+   "advanced": false,
+   "help": "Number of IMT cells deployed on each floor of a building. Used by the indoor topology generator to instantiate base stations per floor.",
+   "label": "Cells per Floor",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "num_floors": {
+   "advanced": false,
+   "help": "Number of floors in each building of the simulation scenario. Used to determine the vertical structure of indoor cells and user equipment placement.",
+   "label": "Floors per Building",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "num_imt_buildings": {
+   "advanced": true,
+   "help": "Number of buildings in the grid that contain IMT stations. Set to ALL to equip every building, or specify an integer to limit IMT stations to a subset of buildings.",
+   "label": "IMT Buildings",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "street_width": {
+   "advanced": true,
+   "help": "Separation distance between neighboring buildings in the simulation grid. Used by the indoor topology generator to space buildings apart.",
+   "label": "Street Width",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "ue_indoor_percent": {
+   "advanced": false,
+   "help": "Fraction of user equipment located indoors, expressed as a value from 0 to 1 (for example, 0.95 represents 95%). Used by the indoor topology to set the share of indoor UEs.",
+   "label": "Indoor UE Fraction",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  }
+ },
+ "ParametersLatLongInsideCountry": {
+  "country_names": {
+   "advanced": false,
+   "help": "List of country names matched against the NAME attribute in the shapes file to define the geographic filter region. At least one non-empty country name is required to check whether locations fall inside the selected countries.",
+   "label": "Country Names",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "country_shapes_filename": {
+   "advanced": true,
+   "help": "Path to the shapefile containing country boundary geometries. The engine reads this file and filters it by the specified country names to build the inclusion polygon.",
+   "label": "Country Shapes File",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "margin_from_border": {
+   "advanced": false,
+   "help": "Inward distance offset applied to each selected country boundary before merging them into the filter polygon. Positive values shrink the border inward, while negative values expand it outward.",
+   "label": "Margin From Border",
+   "max": null,
+   "min": null,
+   "unit": "km"
+  }
+ },
+ "ParametersMacrocell": {
+  "intersite_distance": {
+   "advanced": false,
+   "help": "Distance between adjacent macrocell base station sites in the hexagonal layout. Used to define the spatial spacing of the macrocell network topology.",
+   "label": "Intersite Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "num_clusters": {
+   "advanced": false,
+   "help": "Number of macrocell clusters included in the simulated network topology. Must be either 1 or 7.",
+   "label": "Number of Clusters",
+   "max": 7,
+   "min": 1,
+   "unit": ""
+  },
+  "wrap_around": {
+   "advanced": true,
+   "help": "Enables wrap-around geometry for the macrocell topology to mitigate network boundary effects. Disabled by default so the finite cluster grid is simulated directly.",
+   "label": "Wrap Around",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersMssD2d": {
+  "adjacent_ch_emissions": {
+   "advanced": false,
+   "help": "Mode for modeling transmitter adjacent-channel emissions. Selects between ACLR, SPECTRAL_MASK, or OFF.",
+   "label": "Adjacent Channel Emissions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "adjacent_ch_leak_ratio": {
+   "advanced": true,
+   "help": "Adjacent channel leakage ratio of the satellite transmitter. Used to compute adjacent-channel emissions when ACLR mode is selected.",
+   "label": "Adjacent Channel Leakage Ratio",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "antenna_pattern": {
+   "advanced": false,
+   "help": "Satellite antenna radiation pattern from Recommendation ITU-R S.1528. Supports ITU-R-S.1528-Taylor and ITU-R-S.1528-LEO.",
+   "label": "Satellite Antenna Pattern",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "bandwidth": {
+   "advanced": false,
+   "help": "Operating bandwidth of the MSS-D2D system. Used for spectral and power calculations and propagated to the satellite antenna parameters.",
+   "label": "System Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "beam_radius": {
+   "advanced": true,
+   "help": "Radius of a single satellite beam cell in the network topology. The engine automatically sets it equal to cell_radius during initialization and validation.",
+   "label": "Beam Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "beams_load_factor": {
+   "advanced": true,
+   "help": "Probability that each satellite beam is active, ranging from 0.0 to 1.0. Used by the engine to model partial beam loading.",
+   "label": "Beams Load Factor",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  },
+  "cell_radius": {
+   "advanced": false,
+   "help": "Radius of a single beam cell in the network topology. Sets the beam radius, propagates to the service grid when unset, and determines the intersite distance.",
+   "label": "Cell Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "channel_model": {
+   "advanced": false,
+   "help": "Propagation model for the space-to-Earth channel. Selects between P619, FSPL (free-space path loss), and SatelliteSimple (FSPL plus 4 dB and clutter loss).",
+   "label": "Channel Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Center frequency of the MSS-D2D system. Used for propagation calculations and propagated to the satellite antenna parameters.",
+   "label": "Center Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "intersite_distance": {
+   "advanced": true,
+   "help": "Distance between adjacent non-terrestrial beam centers. Automatically recalculated as cell radius multiplied by sqrt(3) during validation.",
+   "label": "Intersite Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "name": {
+   "advanced": false,
+   "help": "Name identifying the MSS-D2D system configuration. Used by the engine to label the system.",
+   "label": "System Name",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "num_beams": {
+   "advanced": true,
+   "help": "Number of beams per satellite, restricted to 1, 7, or 19. The engine automatically sets it equal to num_sectors during initialization and validation.",
+   "label": "Number of Beams",
+   "max": 19,
+   "min": 1,
+   "unit": ""
+  },
+  "num_sectors": {
+   "advanced": false,
+   "help": "Number of beams (sectors) per satellite in the network topology. Validated to be 1, 7, or 19, and sets the satellite's beam count.",
+   "label": "Number of Beams",
+   "max": 19,
+   "min": 1,
+   "unit": ""
+  },
+  "orbits": {
+   "advanced": false,
+   "help": "List of orbital parameter sets defining the NGSO constellation orbits. Used by the engine to model satellite orbital geometry.",
+   "label": "Orbits",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "polarization_loss": {
+   "advanced": true,
+   "help": "Optional constant loss due to antenna polarization mismatch. Recommendation ITU-R P.619 suggests 3 dB as a constant value for Monte Carlo simulations.",
+   "label": "Polarization Loss",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "spectral_mask": {
+   "advanced": true,
+   "help": "Transmitter spectral emission mask profile (MSS, IMT-2020, or 3GPP E-UTRA). Used to compute adjacent-channel emissions when SPECTRAL_MASK mode is selected.",
+   "label": "Spectral Mask",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "spurious_emissions": {
+   "advanced": true,
+   "help": "Out-of-band spurious emissions level (in dB/MHz). Defines the transmitter unwanted emission floor in the spurious domain.",
+   "label": "Spurious Emissions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "tx_power_density": {
+   "advanced": false,
+   "help": "Satellite transmitter power spectral density per megahertz. Used by the engine with the system bandwidth to determine transmitted power.",
+   "label": "Transmit Power Density",
+   "max": null,
+   "min": null,
+   "unit": "dBW/MHz"
+  }
+ },
+ "ParametersMssSs": {
+  "adjacent_ch_leak_ratio": {
+   "advanced": true,
+   "help": "Ratio of in-channel transmit power to power leaked into an adjacent channel. Used to model adjacent-channel interference from the space station transmitter.",
+   "label": "Adjacent Channel Leakage Ratio",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "altitude": {
+   "advanced": false,
+   "help": "Altitude of the MSS space station above sea level. Used to compute slant range, link geometry, and space-to-Earth path loss.",
+   "label": "Satellite Altitude",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "antenna_gain": {
+   "advanced": false,
+   "help": "Peak transmit antenna gain of the space station. Used as the boresight maximum gain reference when evaluating the antenna radiation pattern.",
+   "label": "Maximum Antenna Gain",
+   "max": null,
+   "min": null,
+   "unit": "dBi"
+  },
+  "antenna_pattern": {
+   "advanced": false,
+   "help": "ITU-R S.1528 space station antenna radiation pattern model, supporting ITU-R-S.1528-Section1.2 and ITU-R-S.1528-LEO. Passed to the antenna configuration to compute off-axis gain.",
+   "label": "Antenna Pattern",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "azimuth": {
+   "advanced": false,
+   "help": "Azimuth angle of the space station relative to the simulation x-axis. Must be between 0 and 360 degrees and defines the horizontal direction of the satellite from the boresight.",
+   "label": "Satellite Azimuth",
+   "max": 360,
+   "min": 0,
+   "unit": "deg"
+  },
+  "bandwidth": {
+   "advanced": false,
+   "help": "Operating channel bandwidth of the MSS space station system. Used to determine total radiated power from power density, spectral overlap, and antenna parameters.",
+   "label": "System Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "cell_radius": {
+   "advanced": false,
+   "help": "Radius of each non-terrestrial network (NTN) beam cell in the ground topology. Must be greater than zero and is used to size the beam layout and compute intersite distance.",
+   "label": "Cell Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "channel_model": {
+   "advanced": false,
+   "help": "Propagation model used to calculate space-to-Earth path loss. Accepts FSPL (free-space path loss), SatelliteSimple (FSPL plus 4 dB and clutter loss), or P619 (ITU-R P.619).",
+   "label": "Channel Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "elevation": {
+   "advanced": false,
+   "help": "Elevation angle of the space station above the simulation xy-plane (horizon). Must be between 0 and 90 degrees and defines the satellite height angle relative to the boresight.",
+   "label": "Satellite Elevation",
+   "max": 90,
+   "min": 0,
+   "unit": "deg"
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Center operating frequency of the MSS space station system. Used for propagation loss, frequency separation calculations, and antenna pattern configuration.",
+   "label": "Center Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "intersite_distance": {
+   "advanced": true,
+   "help": "Distance between adjacent NTN beam centers in the network topology. Automatically recalculated by the engine as cell radius multiplied by sqrt(3) when parameters are loaded.",
+   "label": "Intersite Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "num_sectors": {
+   "advanced": false,
+   "help": "Number of spot-beam sectors in the space station coverage layout. Must be 1, 7, or 19 to define the hexagonal multi-beam topology.",
+   "label": "Number of Sectors",
+   "max": 19,
+   "min": 1,
+   "unit": ""
+  },
+  "season": {
+   "advanced": true,
+   "help": "Seasonal atmospheric profile (default SUMMER) used for propagation modeling. Controls seasonal atmospheric parameters when evaluating ITU-R P.619 path loss.",
+   "label": "Season",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "spectral_mask": {
+   "advanced": true,
+   "help": "Transmitter out-of-band emission mask specification, accepting 3GPP E-UTRA or IMT-2020. Used to calculate unwanted emissions falling into adjacent channels.",
+   "label": "Spectral Mask",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "spurious_emissions": {
+   "advanced": true,
+   "help": "Out-of-band spurious emission density level of the space station transmitter, specified in dB/MHz. Used to bound unwanted transmitter emissions outside the operating channel.",
+   "label": "Spurious Emissions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "tx_power_density": {
+   "advanced": false,
+   "help": "Transmit power spectral density of the space station. Combined with channel bandwidth and antenna gain to compute transmitted power in interference calculations.",
+   "label": "Transmit Power Density",
+   "max": null,
+   "min": null,
+   "unit": "dBW/MHz"
+  },
+  "x": {
+   "advanced": true,
+   "help": "X-coordinate of the satellite boresight, which is the center of the central beam in the simulation plane. Used to place the satellite beam footprint relative to other systems.",
+   "label": "Boresight X Coordinate",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "y": {
+   "advanced": true,
+   "help": "Y-coordinate of the satellite boresight, which is the center of the central beam in the simulation plane. Used to place the satellite beam footprint relative to other systems.",
+   "label": "Boresight Y Coordinate",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  }
+ },
+ "ParametersNTN": {
+  "bs_azimuth": {
+   "advanced": false,
+   "help": "Azimuth orientation angle of the NTN base station, validated between 0 and 360 degrees. Defines the horizontal pointing direction of the base station in the NTN topology.",
+   "label": "Base Station Azimuth",
+   "max": 360,
+   "min": 0,
+   "unit": "deg"
+  },
+  "bs_backoff_power": {
+   "advanced": true,
+   "help": "Power backoff for Layer 2 in a 7-sector NTN topology, validated as a non-negative integer. Currently unused by the simulator engine.",
+   "label": "Layer 2 BS Backoff Power",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "bs_elevation": {
+   "advanced": false,
+   "help": "Elevation angle of the NTN base station, validated between 0 and 90 degrees. Defines the vertical pointing angle of the base station in the NTN topology.",
+   "label": "Base Station Elevation",
+   "max": 90,
+   "min": 0,
+   "unit": "deg"
+  },
+  "bs_height": {
+   "advanced": false,
+   "help": "Height of the NTN airborne platform base station above ground. Propagated from external parameters and validated to be strictly greater than zero.",
+   "label": "NTN Platform Height",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "bs_n_columns_layer1": {
+   "advanced": true,
+   "help": "Number of antenna array columns for the NTN base station on Layer 1. Currently unused by the simulator engine.",
+   "label": "Layer 1 Antenna Columns",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "bs_n_columns_layer2": {
+   "advanced": true,
+   "help": "Number of antenna array columns for the NTN base station on Layer 2. Currently unused by the simulator engine.",
+   "label": "Layer 2 Antenna Columns",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "bs_n_rows_layer1": {
+   "advanced": true,
+   "help": "Number of antenna array rows for the NTN base station on Layer 1. Currently unused by the simulator engine.",
+   "label": "Layer 1 Antenna Rows",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "bs_n_rows_layer2": {
+   "advanced": true,
+   "help": "Number of antenna array rows for the NTN base station on Layer 2. Currently unused by the simulator engine.",
+   "label": "Layer 2 Antenna Rows",
+   "max": null,
+   "min": 1,
+   "unit": ""
+  },
+  "cell_radius": {
+   "advanced": false,
+   "help": "Radius of each hexagonal cell in the NTN network topology. Mutually exclusive with intersite distance; when set, the engine computes intersite distance as cell radius times sqrt(3).",
+   "label": "Cell Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "intersite_distance": {
+   "advanced": false,
+   "help": "Distance between adjacent hexagonal cell centers in the NTN topology, where base stations sit at hexagon centers. Mutually exclusive with cell radius; when set, the engine computes cell radius as intersite distance divided by sqrt(3).",
+   "label": "Intersite Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "num_sectors": {
+   "advanced": false,
+   "help": "Number of sectors defining the NTN network topology layout. Validated by the engine to be 1, 7, or 19.",
+   "label": "Number of Sectors",
+   "max": 19,
+   "min": 1,
+   "unit": ""
+  }
+ },
+ "ParametersP452": {
+  "Dcr": {
+   "advanced": true,
+   "help": "Distance over land from the receive antenna to the coast in the direction of the other terminal. Used by ITU-R P.452 for coastal ducting unless overridden by a radio-climatic zone raster.",
+   "label": "Receiver Distance to Coast",
+   "max": null,
+   "min": 0,
+   "unit": "km"
+  },
+  "Dct": {
+   "advanced": true,
+   "help": "Distance over land from the transmit antenna to the coast in the direction of the other terminal. Used by ITU-R P.452 for coastal ducting unless overridden by a radio-climatic zone raster.",
+   "label": "Transmitter Distance to Coast",
+   "max": null,
+   "min": 0,
+   "unit": "km"
+  },
+  "Hre": {
+   "advanced": false,
+   "help": "Effective height of the interfered-with (receive) antenna. Used by ITU-R P.452 to compute horizon distances and diffraction loss.",
+   "label": "Receiver Effective Height",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "Hte": {
+   "advanced": false,
+   "help": "Effective height of the interfering (transmit) antenna. Used by ITU-R P.452 unless replaced by per-base-station database heights via hte_from_db.",
+   "label": "Transmitter Effective Height",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "N0": {
+   "advanced": true,
+   "help": "Sea-level surface radio refractivity (in N-units) from ITU-R P.452 maps. Used to model anomalous propagation and ducting along the path.",
+   "label": "Sea-Level Surface Refractivity",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "air_temperature": {
+   "advanced": true,
+   "help": "Air temperature at the path location in Kelvin. Used by ITU-R P.452 to calculate atmospheric gaseous attenuation.",
+   "label": "Air Temperature",
+   "max": null,
+   "min": 0,
+   "unit": "K"
+  },
+  "atmospheric_pressure": {
+   "advanced": true,
+   "help": "Total atmospheric air pressure in hPa. Used by ITU-R P.452 to calculate atmospheric gaseous absorption along the path.",
+   "label": "Atmospheric Pressure",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "clutter_heights": {
+   "advanced": true,
+   "help": "Lookup table mapping land-cover classes in clutter_raster to representative clutter heights ('celplan', 'p452_tab3', or 'worldcover'). Used when adding terrain clutter to precomputed P.452 profiles.",
+   "label": "Clutter Height Table",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "clutter_loss": {
+   "advanced": false,
+   "help": "Determines whether statistical clutter loss according to ITU-R P.2108 is added to the P.452 propagation loss. When disabled, no P.2108 clutter loss is applied.",
+   "label": "Apply Clutter Loss",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "clutter_raster": {
+   "advanced": true,
+   "help": "Path to a land-cover GeoTIFF raster. When set, representative clutter heights are added to intermediate profile points (ITU-R P.452-18 eq. 6e) and used only in the Bullington diffraction calculation.",
+   "label": "Clutter Raster",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "clutter_type": {
+   "advanced": false,
+   "help": "Selects whether ITU-R P.2108 clutter loss is applied at one terminal ('one_end') or at both terminals ('both_ends'). Used when clutter_loss is enabled.",
+   "label": "Clutter Application",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "delta_N": {
+   "advanced": true,
+   "help": "Average radio-refractive index lapse rate through the lowest 1 km of the atmosphere (in N-units/km) from ITU-R P.452 maps. Used to determine effective Earth radius and anomalous propagation.",
+   "label": "Refractivity Lapse Rate",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  },
+  "hte_from_db": {
+   "advanced": true,
+   "help": "Takes the effective height Hte of each base station from the database 'altura' column instead of using the fixed Hte value. Applies when using real-terrain database profiles.",
+   "label": "Use Database Transmitter Height",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "is_terrain": {
+   "advanced": true,
+   "help": "Legacy compatibility flag for RadiAlti_simulation synthetic terrain profiles, which are not available in this engine. Only allowed (and unused) together with override_from_db; otherwise raises an error.",
+   "label": "Synthetic Terrain Flag",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "override_from_db": {
+   "advanced": true,
+   "help": "Uses P.452 propagation losses precomputed per base station over real terrain from the database instead of computing P.452 on every snapshot.",
+   "label": "Use Precomputed Database Losses",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "percentage_p": {
+   "advanced": false,
+   "help": "Percentage of average-year time for which the predicted basic transmission loss is not exceeded (0 to 100, or RANDOM). Sets the statistical propagation threshold in ITU-R P.452.",
+   "label": "Time Percentage",
+   "max": 100,
+   "min": 0,
+   "unit": "%"
+  },
+  "polarization": {
+   "advanced": false,
+   "help": "Wave polarization of the antennas (for example, 'horizontal' or 'vertical'). Used by ITU-R P.452 in diffraction and reflection calculations.",
+   "label": "Antenna Polarization",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "profile_raster": {
+   "advanced": true,
+   "help": "Path to a terrain elevation GeoTIFF raster in geographic degrees. Required when profile_source is set to 'grid' to sample terrain profiles bilinearly at pixel centres.",
+   "label": "Terrain Profile Raster",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "profile_source": {
+   "advanced": true,
+   "help": "Selects where terrain elevation profiles come from: 'mesh' uses the adaptive mesh of database.terrain, while 'grid' samples profile_raster bilinearly at pixel centres.",
+   "label": "Terrain Profile Source",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "profile_step_m": {
+   "advanced": true,
+   "help": "Spacing between consecutive terrain profile points. Setting this to 0 keeps the default 301 points per profile.",
+   "label": "Profile Point Spacing",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "rx_lat": {
+   "advanced": false,
+   "help": "Geographic latitude of the receiver. Used with tx_lat by ITU-R P.452 to determine the path-centre latitude for ducting and tropospheric scatter.",
+   "label": "Receiver Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "tx_lat": {
+   "advanced": false,
+   "help": "Geographic latitude of the transmitter. Used with rx_lat by ITU-R P.452 to determine the path-centre latitude for ducting and tropospheric scatter.",
+   "label": "Transmitter Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "zone_raster": {
+   "advanced": true,
+   "help": "Path to a radio-climatic zone GeoTIFF (1 = A1 coastal land, 2 = A2 inland, 3 = B sea). When set, path zones, sea fraction, and Dct/Dcr are derived from the profile; otherwise inland zone A2 and Dct/Dcr are used.",
+   "label": "Radio-Climatic Zone Raster",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersP619": {
+  "below_rooftop": {
+   "advanced": true,
+   "help": "Percentage of terrestrial stations located below rooftop height. Used by the ITU-R P.619 propagation model when applying clutter loss on Earth-space paths.",
+   "label": "Stations Below Rooftop",
+   "max": 100,
+   "min": 0,
+   "unit": "%"
+  },
+  "earth_station_alt_m": {
+   "advanced": false,
+   "help": "Altitude of the Earth station or IMT system above mean sea level. Used by the ITU-R P.619 propagation model to calculate atmospheric and slant-path losses.",
+   "label": "Earth Station Altitude",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "earth_station_lat_deg": {
+   "advanced": false,
+   "help": "Geographic latitude of the Earth station or IMT system. Used by the ITU-R P.619 propagation model to select the appropriate reference atmospheric profile.",
+   "label": "Earth Station Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "mean_clutter_height": {
+   "advanced": false,
+   "help": "Categorical average height of surrounding clutter (Low, Mid, or High). Used by the ITU-R P.619 propagation model to determine clutter loss on the Earth-space path.",
+   "label": "Mean Clutter Height",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "noise_temperature": {
+   "advanced": true,
+   "help": "Reference noise temperature for the ITU-R P.619 propagation model. Used in thermal and atmospheric noise calculations on Earth-space links.",
+   "label": "Noise Temperature",
+   "max": null,
+   "min": 0,
+   "unit": "K"
+  },
+  "season": {
+   "advanced": false,
+   "help": "Season of the year (SUMMER or WINTER) at the Earth station location. Used by the ITU-R P.619 propagation model to select the seasonal reference atmospheric profile.",
+   "label": "Season",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "shadowing": {
+   "advanced": false,
+   "help": "Enables or disables shadowing loss in the ITU-R P.619 propagation model. When enabled, random shadowing attenuation is included in the calculated Earth-space path loss.",
+   "label": "Shadowing",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersSamplingFromSphericalGrid": {
+  "max_ue_distance": {
+   "advanced": false,
+   "help": "Maximum distance at which user equipment (UE) can be positioned from its base station. The engine uses this positive value to bound UE placement independently of the spherical grid cell radius.",
+   "label": "Maximum UE Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "num_bs": {
+   "advanced": false,
+   "help": "Number of base stations to sample from the spherical terrestrial grid. The engine requires a non-negative integer to define how many base stations are placed in the topology.",
+   "label": "Number of Base Stations",
+   "max": null,
+   "min": 0,
+   "unit": ""
+  }
+ },
+ "ParametersSatelliteWithServiceGrid": {
+  "beam_radius": {
+   "advanced": false,
+   "help": "Radius of each satellite service beam footprint on the ground. During validation, the engine assigns this value to the underlying terrestrial grid cell radius.",
+   "label": "Beam Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "cell_radius": {
+   "advanced": true,
+   "help": "Radius of each cell in the terrestrial service grid, inherited from the base grid class. The engine warns if this is set directly and overwrites it with the beam radius during validation.",
+   "label": "Cell Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "eligible_sats_margin_from_border": {
+   "advanced": false,
+   "help": "Margin from country borders used to build the satellite eligibility polygon; positive values shrink the area inward and negative values expand it outward. If left unset, the engine loads it from the active satellite border margin condition.",
+   "label": "Satellite Border Margin",
+   "max": null,
+   "min": null,
+   "unit": "km"
+  },
+  "minimum_service_angle": {
+   "advanced": false,
+   "help": "Minimum elevation angle required between a ground service grid point and a satellite to establish service. The engine validates that this angle lies within 0 to 90 degrees.",
+   "label": "Minimum Service Angle",
+   "max": 90,
+   "min": 0,
+   "unit": "deg"
+  },
+  "transform_grid_randomly": {
+   "advanced": true,
+   "help": "Flag inherited from the terrestrial grid parameters that enables random spatial transformation of the service grid. The engine uses it to randomize grid placement across simulation iterations and reduce fixed-geometry bias.",
+   "label": "Transform Grid Randomly",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersSectorPositioning": {
+  "type": {
+   "advanced": false,
+   "help": "Method used to position sectors in the IMT MSS-DC topology. Determines whether sector placement is configured using angles from the subsatellite point, angle and distance from the subsatellite point, or a service grid.",
+   "label": "Sector Positioning Mode",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersSectorValue": {
+  "MAX_VALUE": {
+   "advanced": true,
+   "help": "Optional upper validation limit for the sector parameter value. When set, the engine rejects fixed values or distribution bounds that exceed this limit.",
+   "label": "Maximum Allowed Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "MIN_VALUE": {
+   "advanced": true,
+   "help": "Optional lower validation limit for the sector parameter value. When set, the engine rejects fixed values or distribution bounds that fall below this limit.",
+   "label": "Minimum Allowed Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "fixed": {
+   "advanced": false,
+   "help": "Constant numeric value used for the sector parameter when type is set to FIXED. The engine checks this value against the optional minimum and maximum allowed bounds during validation.",
+   "label": "Fixed Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "type": {
+   "advanced": false,
+   "help": "Selects how the sector parameter value is defined: a constant (FIXED), a uniform distribution (~U(MIN,MAX)), or a square-root scaled uniform distribution (~SQRT(U(0,1))*MAX). The engine uses this setting to choose which parameters to validate and apply.",
+   "label": "Sector Value Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersSectorValueDistribution": {
+  "max": {
+   "advanced": false,
+   "help": "Upper bound of the sector value distribution. Defines the maximum value for the distribution applied across sectors.",
+   "label": "Maximum Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "min": {
+   "advanced": false,
+   "help": "Lower bound of the sector value distribution. Defines the minimum value for the distribution applied across sectors.",
+   "label": "Minimum Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersSelectActiveSatellite": {
+  "conditions": {
+   "advanced": false,
+   "help": "List of unique criteria used to filter which satellites are active, chosen from country boundary checks and minimum or maximum elevation angles from the Earth station. The engine applies and validates only the parameters corresponding to the listed conditions.",
+   "label": "Selection Conditions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "maximum_elevation_from_es": {
+   "advanced": false,
+   "help": "Upper limit on the elevation angle from the Earth station for selecting an active satellite. Applied when MAXIMUM_ELEVATION_FROM_ES is included in conditions and must be greater than or equal to the minimum elevation when both are enabled.",
+   "label": "Maximum Elevation From ES",
+   "max": 90,
+   "min": 0,
+   "unit": "deg"
+  },
+  "minimum_elevation_from_es": {
+   "advanced": false,
+   "help": "Lower limit on the elevation angle from the Earth station for selecting an active satellite. Applied when MINIMUM_ELEVATION_FROM_ES is included in conditions.",
+   "label": "Minimum Elevation From ES",
+   "max": 90,
+   "min": 0,
+   "unit": "deg"
+  }
+ },
+ "ParametersSingleBS": {
+  "azimuth": {
+   "advanced": false,
+   "help": "Azimuth pointing angle for each base station cluster, provided as a list of floats matching the number of clusters or the string 'random'. If omitted, the engine defaults to [0.0] for one cluster or [0.0, 180.0] for two clusters.",
+   "label": "Base Station Azimuth",
+   "max": null,
+   "min": null,
+   "unit": "deg"
+  },
+  "cell_radius": {
+   "advanced": false,
+   "help": "Radius of the single base station cell, mutually exclusive with intersite distance. When set, the engine infers the intersite distance as 1.5 times this value; otherwise it derives the cell radius as two-thirds of the intersite distance.",
+   "label": "Cell Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "intersite_distance": {
+   "advanced": false,
+   "help": "Reference distance between adjacent base station sites, mutually exclusive with cell radius. When set, the engine computes the cell radius as two-thirds of this value; otherwise it infers it as 1.5 times the cell radius.",
+   "label": "Intersite Distance",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "num_clusters": {
+   "advanced": false,
+   "help": "Number of base station clusters in the single base station topology, which must be 1 or 2. The engine validates that the azimuth list length matches this count and uses it to select default azimuths when none are provided.",
+   "label": "Number of Clusters",
+   "max": 2,
+   "min": 1,
+   "unit": ""
+  }
+ },
+ "ParametersSingleEarthStation": {
+  "adjacent_ch_emissions": {
+   "advanced": false,
+   "help": "Selects how adjacent-channel transmit emissions are modeled: ACLR, SPECTRAL_MASK, or OFF. Controls whether and how the engine computes out-of-band interference when this station transmits.",
+   "label": "Adjacent Channel Emissions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "adjacent_ch_leak_ratio": {
+   "advanced": false,
+   "help": "Ratio of in-band transmit power to power leaked into an adjacent channel. Used by the engine to calculate adjacent-channel interference when Adjacent Channel Emissions is set to ACLR.",
+   "label": "Adjacent Channel Leakage Ratio",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "adjacent_ch_reception": {
+   "advanced": false,
+   "help": "Selects the receiver adjacent-channel interference filter mode: ACS or OFF. Controls whether the engine applies receiver selectivity to adjacent-channel signals when this station is the victim.",
+   "label": "Adjacent Channel Reception",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "adjacent_ch_selectivity": {
+   "advanced": false,
+   "help": "Measure of the receiver's ability to reject interfering power in an adjacent frequency channel. Used by the engine to attenuate adjacent-channel interference when Adjacent Channel Reception is set to ACS.",
+   "label": "Adjacent Channel Selectivity",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "bandwidth": {
+   "advanced": false,
+   "help": "Operating channel bandwidth of the earth station. Used by the engine to calculate thermal noise power, spectral overlap, and received or transmitted power across the band.",
+   "label": "Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "central_altitude": {
+   "advanced": true,
+   "help": "Reference altitude of the station coordinate origin above sea level. Used by the engine when another system in the simulation requires this station's geographic reference point.",
+   "label": "Central Altitude",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "central_latitude": {
+   "advanced": true,
+   "help": "Reference geographic latitude of the station coordinate origin in decimal degrees. Used by the engine when another system in the simulation requires this station's geographic reference point.",
+   "label": "Central Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "central_longitude": {
+   "advanced": true,
+   "help": "Reference geographic longitude of the station coordinate origin in decimal degrees. Used by the engine when another system in the simulation requires this station's geographic reference point.",
+   "label": "Central Longitude",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "channel_model": {
+   "advanced": false,
+   "help": "Radio propagation model applied to links involving this station: FSPL (free-space path loss), P619 (ITU-R P.619), or P452 (ITU-R P.452). Determines how the engine calculates path attenuation.",
+   "label": "Channel Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Center operating frequency of the earth station. Used by the engine for propagation loss, antenna gain, and spectral overlap calculations.",
+   "label": "Center Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "noise_temperature": {
+   "advanced": false,
+   "help": "Effective system receive noise temperature of the earth station. Used by the engine together with bandwidth to compute thermal noise power and interference-to-noise ratio (I/N).",
+   "label": "Noise Temperature",
+   "max": null,
+   "min": 0,
+   "unit": "K"
+  },
+  "polarization_loss": {
+   "advanced": true,
+   "help": "Attenuation caused by polarization mismatch between transmitting and receiving antennas. Added by the engine to link path loss (typically 0 dB, or 3 dB for circular-to-linear polarization mismatch such as with ITU-R P.619).",
+   "label": "Polarization Loss",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "season": {
+   "advanced": true,
+   "help": "Atmospheric season setting (SUMMER or WINTER) for propagation modeling. Used by the engine to select seasonal atmospheric profiles when evaluating ITU-R P.619 propagation loss.",
+   "label": "Season",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "spectral_mask": {
+   "advanced": true,
+   "help": "Name or identifier of the transmitter emission spectral mask. Used by the engine to evaluate out-of-band transmit emissions when Adjacent Channel Emissions is set to SPECTRAL_MASK.",
+   "label": "Spectral Mask",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "spurious_emissions": {
+   "advanced": true,
+   "help": "Spurious emission power spectral density floor in dBm/MHz. Used by the engine as the spurious-domain emission level when applying a spectral mask.",
+   "label": "Spurious Emissions",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "tx_power_density": {
+   "advanced": false,
+   "help": "Peak clear-sky transmit power spectral density in dBW/Hz. Used by the engine with channel bandwidth to determine the station's transmit power when acting as an interferer.",
+   "label": "Transmit Power Density",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersSingleSpaceStation": {
+  "adjacent_ch_selectivity": {
+   "advanced": false,
+   "help": "Receiver filter attenuation for signals in adjacent frequency channels. The engine uses it to compute adjacent-channel interference rejection when the victim and interferer operate in neighboring bands.",
+   "label": "Adjacent Channel Selectivity",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "bandwidth": {
+   "advanced": false,
+   "help": "Operating bandwidth of the space station sensor. The engine uses it to compute spectral overlap, thermal noise power, and interference power.",
+   "label": "Sensor Bandwidth",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "channel_model": {
+   "advanced": false,
+   "help": "Propagation loss model between the space station and terrestrial stations, either free-space path loss (FSPL) or ITU-R P.619 (P619). The engine uses the selected model to calculate path attenuation.",
+   "label": "Channel Model",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "frequency": {
+   "advanced": false,
+   "help": "Center operating frequency of the space station sensor. The engine uses it in propagation calculations and passes it to the space station antenna model.",
+   "label": "Center Frequency",
+   "max": null,
+   "min": 0,
+   "unit": "MHz"
+  },
+  "is_global_coordinate_system": {
+   "advanced": true,
+   "help": "Whether the space station geometry uses a global coordinate system rather than a local coordinate frame. When enabled, the engine interprets station positions and pointing in global coordinates.",
+   "label": "Global Coordinate System",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "noise_temperature": {
+   "advanced": false,
+   "help": "Equivalent system receive noise temperature of the space station. The engine uses it with bandwidth to compute the thermal noise floor and interference-to-noise ratio.",
+   "label": "Receive Noise Temperature",
+   "max": null,
+   "min": 0,
+   "unit": "K"
+  },
+  "polarization_loss": {
+   "advanced": true,
+   "help": "Additional receiver loss caused by polarization mismatch or depolarization. The engine applies this loss to received signals; avoid double-counting if IMT parameters already represent single polarization.",
+   "label": "Polarization Loss",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "season": {
+   "advanced": false,
+   "help": "Atmospheric season for ITU-R P.619 propagation modeling, either SUMMER or WINTER. The engine uses it to select seasonal atmospheric attenuation when the P619 channel model is active.",
+   "label": "Season",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "tx_power_density": {
+   "advanced": false,
+   "help": "Peak clear-sky transmit power spectral density of the space station in dBW/Hz. The engine uses it with bandwidth to compute transmitted power in interference link budgets.",
+   "label": "Peak Transmit Power Density",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersTerrestrialGrid": {
+  "cell_radius": {
+   "advanced": false,
+   "help": "Radius of each cell used to generate the spherical-Earth longitude-latitude grid within the target zone. The engine also uses this value divided by 1000 as the default border margin when none is set for the inclusion or exclusion zones.",
+   "label": "Cell Radius",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "transform_grid_randomly": {
+   "advanced": true,
+   "help": "Whether to apply a random transformation when generating the terrestrial grid inside the target zone polygon. Passed to the grid generator along with the simulation random number generator during grid creation or reset.",
+   "label": "Transform Grid Randomly",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersUE": {
+  "adjacent_ch_leak_ratio": {
+   "advanced": false,
+   "help": "Ratio of UE in-band transmitted power to power leaked into an adjacent channel. Used by the engine to model unwanted UE emissions when adjacent channel emissions are set to ACLR.",
+   "label": "Adjacent Channel Leakage Ratio",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "adjacent_ch_selectivity": {
+   "advanced": false,
+   "help": "Measure of the UE receiver ability to attenuate interference from an adjacent frequency channel. Used to calculate adjacent-channel interference power received by the UE.",
+   "label": "Adjacent Channel Selectivity",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "alpha": {
+   "advanced": true,
+   "help": "Fractional path-loss compensation factor for uplink transmit power control. Scales the coupling loss term when the engine computes UE transmit power.",
+   "label": "Path Loss Compensation Factor",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  },
+  "azimuth_range": {
+   "advanced": true,
+   "help": "Minimum and maximum azimuth angles relative to the base station boresight for UE placement. Constrains the angular sector over which UEs are distributed during snapshot generation.",
+   "label": "UE Azimuth Range",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "body_loss": {
+   "advanced": false,
+   "help": "Signal attenuation caused by the proximity of the user body to the UE antenna. Subtracted from the link budget in UE transmit and receive calculations.",
+   "label": "Body Loss",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "distribution_azimuth": {
+   "advanced": true,
+   "help": "Statistical distribution used to draw UE azimuth angles within a base station sector. Applied during snapshot generation when UEs are placed by angle and distance.",
+   "label": "Azimuth Distribution",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "distribution_distance": {
+   "advanced": true,
+   "help": "Statistical distribution used to draw the horizontal distance between UEs and their serving base station. Applied during snapshot generation when UEs are placed by angle and distance.",
+   "label": "Distance Distribution",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "distribution_type": {
+   "advanced": true,
+   "help": "Spatial placement model used to position UEs around each base station sector. Determines how the engine generates UE coordinates for each simulation snapshot.",
+   "label": "UE Distribution Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "height": {
+   "advanced": false,
+   "help": "Height of the UE antenna above ground level. Used in propagation loss calculations and 3D link geometry between UEs, base stations, and other systems.",
+   "label": "UE Antenna Height",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "indoor_percent": {
+   "advanced": false,
+   "help": "Share of UEs located inside buildings rather than outdoors. Used to determine whether building entry loss is applied to each UE link.",
+   "label": "Indoor UE Share",
+   "max": 100,
+   "min": 0,
+   "unit": "%"
+  },
+  "k": {
+   "advanced": false,
+   "help": "Number of UEs each base station serves in every snapshot. They are drawn at random from the K x M UEs dropped around that base station.",
+   "label": "Scheduled UEs per BS",
+   "max": null,
+   "min": 1,
+   "unit": "",
+   "verified": true
+  },
+  "k_m": {
+   "advanced": true,
+   "help": "Multiplier M of the UE pool: the engine drops K x M UEs per base station and schedules K of them per snapshot. M = 1 means every dropped UE is served.",
+   "label": "UE Pool Multiplier",
+   "max": null,
+   "min": 1,
+   "unit": "",
+   "verified": true
+  },
+  "noise_figure": {
+   "advanced": false,
+   "help": "Noise figure of the UE receiver front end. Used to compute the UE thermal noise floor and resulting signal-to-noise and interference-to-noise ratios.",
+   "label": "Receiver Noise Figure",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "ohmic_loss": {
+   "advanced": true,
+   "help": "Internal RF hardware and antenna feed losses in the UE. Applied as attenuation to the UE link budget.",
+   "label": "Ohmic Loss",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "p_cmax": {
+   "advanced": false,
+   "help": "Maximum total output power allowed for a UE transmitter. Caps the uplink transmit power calculated by the power control algorithm.",
+   "label": "Maximum UE Transmit Power",
+   "max": null,
+   "min": null,
+   "unit": "dBm"
+  },
+  "p_o_pusch": {
+   "advanced": true,
+   "help": "Nominal target received power per resource block at the base station for uplink PUSCH power control. Serves as the baseline reference when computing UE transmit power.",
+   "label": "PUSCH Target Received Power",
+   "max": null,
+   "min": null,
+   "unit": "dBm"
+  },
+  "power_dynamic_range": {
+   "advanced": true,
+   "help": "Allowable span between maximum and minimum UE transmit power. Sets the minimum transmit power floor relative to maximum UE transmit power during uplink power control.",
+   "label": "Power Control Dynamic Range",
+   "max": null,
+   "min": 0,
+   "unit": "dB"
+  },
+  "tx_power_control": {
+   "advanced": false,
+   "help": "Enables uplink transmit power control based on coupling loss to the serving base station. When disabled, UEs transmit at maximum power instead of adapting to path loss.",
+   "label": "Transmit Power Control",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "ParametersUL": {
+  "attenuation_factor": {
+   "advanced": true,
+   "help": "Dimensionless scaling factor representing uplink implementation losses in the truncated Shannon capacity model. The engine multiplies the theoretical spectral efficiency by this factor when computing uplink throughput.",
+   "label": "Attenuation Factor",
+   "max": 1,
+   "min": 0,
+   "unit": ""
+  },
+  "sinr_max": {
+   "advanced": false,
+   "help": "Upper signal-to-interference-plus-noise ratio threshold for uplink throughput saturation. The engine caps uplink spectral efficiency at the value corresponding to this SINR.",
+   "label": "Maximum SINR",
+   "max": null,
+   "min": null,
+   "unit": "dB"
+  },
+  "sinr_min": {
+   "advanced": false,
+   "help": "Minimum signal-to-interference-plus-noise ratio required to sustain an uplink connection. The engine assigns zero throughput to uplink links with SINR below this threshold.",
+   "label": "Minimum SINR",
+   "max": null,
+   "min": null,
+   "unit": "dB"
+  }
+ },
+ "ParametersZone": {
+  "_ACCEPT_NONE_TYPE": {
+   "advanced": true,
+   "help": "Internal flag controlling whether an unset zone type is permitted during polygon calculation. When false, calculating the zone polygon without a selected type raises an error.",
+   "label": "Accept None Zone Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "type": {
+   "advanced": false,
+   "help": "Geometry method used to construct the geographic zone polygon (CIRCLE, FROM_COUNTRIES, or None). The engine builds the corresponding polygon and uses it to filter coordinates during exclusion-zone checks.",
+   "label": "Zone Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "PointingParam": {
+  "fixed": {
+   "advanced": false,
+   "help": "Constant pointing angle used when the pointing type is set to FIXED. The simulator applies this value directly to define the space station pointing geometry.",
+   "label": "Fixed Pointing Angle",
+   "max": null,
+   "min": null,
+   "unit": "deg"
+  },
+  "max": {
+   "advanced": false,
+   "help": "Upper bound of the pointing angle interval when the pointing type is set to RANDOM_RANGE. Once per snapshot, the simulator draws the pointing angle uniformly between the minimum and maximum values.",
+   "label": "Maximum Pointing Angle",
+   "max": null,
+   "min": null,
+   "unit": "deg"
+  },
+  "min": {
+   "advanced": false,
+   "help": "Lower bound of the pointing angle interval when the pointing type is set to RANDOM_RANGE. Must not exceed the maximum value, as the simulator draws uniformly between both bounds once per snapshot.",
+   "label": "Minimum Pointing Angle",
+   "max": null,
+   "min": null,
+   "unit": "deg"
+  },
+  "type": {
+   "advanced": false,
+   "help": "Method used to determine the space station pointing geometry. Supported modes are FIXED, RANDOM_RANGE, POINTING_AT_IMT, and POINTING_AT_LAT_LONG_ALT.",
+   "label": "Pointing Type",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "SpaceStationGeometry": {
+  "altitude": {
+   "advanced": false,
+   "help": "Orbital altitude of the space station (defaults to geostationary orbit). Used to compute the space station geometry rather than directly setting the simulator height parameter.",
+   "label": "Space Station Altitude",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "es_altitude": {
+   "advanced": false,
+   "help": "Altitude of the reference earth station above sea level. Used with the earth station coordinates to establish the space station geometry.",
+   "label": "Earth Station Altitude",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "es_lat_deg": {
+   "advanced": false,
+   "help": "Latitude of the reference earth station. Used as the geographic reference for space station location offsets and geometry calculations.",
+   "label": "Earth Station Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "es_long_deg": {
+   "advanced": false,
+   "help": "Longitude of the reference earth station. Used as the geographic reference for space station location offsets and geometry calculations.",
+   "label": "Earth Station Longitude",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  },
+  "pointing_at_alt": {
+   "advanced": true,
+   "help": "Altitude of the target point toward which the space station antenna is aimed. Used by the engine when azimuth or elevation pointing is set to POINTING_AT_LAT_LONG_ALT.",
+   "label": "Pointing Target Altitude",
+   "max": null,
+   "min": null,
+   "unit": "m"
+  },
+  "pointing_at_lat": {
+   "advanced": true,
+   "help": "Latitude of the target point toward which the space station antenna is aimed. Used by the engine when azimuth or elevation pointing is set to POINTING_AT_LAT_LONG_ALT.",
+   "label": "Pointing Target Latitude",
+   "max": 90,
+   "min": -90,
+   "unit": "deg"
+  },
+  "pointing_at_long": {
+   "advanced": true,
+   "help": "Longitude of the target point toward which the space station antenna is aimed. Used by the engine when azimuth or elevation pointing is set to POINTING_AT_LAT_LONG_ALT.",
+   "label": "Pointing Target Longitude",
+   "max": 180,
+   "min": -180,
+   "unit": "deg"
+  }
+ },
+ "TerrainParams": {
+  "mesh_output_dir": {
+   "advanced": true,
+   "help": "Directory for storing downloaded terrain and land-cover grids and the adaptive mesh built from them. The engine writes downloaded data and the generated mesh to this folder when building a new mesh.",
+   "label": "Mesh Output Directory",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "mesh_resolution_m": {
+   "advanced": false,
+   "help": "Spatial resolution of the downloaded terrain and land-cover grids. The engine downloads terrain and land-cover data at this spacing when building the adaptive mesh.",
+   "label": "Terrain Grid Resolution",
+   "max": null,
+   "min": 0,
+   "unit": "m"
+  },
+  "mesh_rural_res_m": {
+   "advanced": true,
+   "help": "Resolution of the adaptive terrain mesh in rural areas. The engine applies this spacing to rural areas when generating the adaptive mesh.",
+   "label": "Rural Mesh Resolution",
+   "max": null,
+   "min": 1,
+   "unit": "m"
+  },
+  "mesh_suburban_res_m": {
+   "advanced": true,
+   "help": "Resolution of the adaptive terrain mesh in suburban areas. The engine applies this spacing to suburban areas when generating the adaptive mesh.",
+   "label": "Suburban Mesh Resolution",
+   "max": null,
+   "min": 1,
+   "unit": "m"
+  },
+  "mesh_urban_res_m": {
+   "advanced": true,
+   "help": "Resolution of the adaptive terrain mesh in urban areas. The engine applies this spacing to urban areas when generating the adaptive mesh.",
+   "label": "Urban Mesh Resolution",
+   "max": null,
+   "min": 1,
+   "unit": "m"
+  },
+  "mesh_water": {
+   "advanced": true,
+   "help": "Treatment of water areas in the adaptive terrain mesh, set to 'exclude' or 'coarse'. The engine either excludes water from the mesh or includes it at coarse resolution.",
+   "label": "Mesh Water Handling",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "ref_gpkg": {
+   "advanced": false,
+   "help": "Path to an existing adaptive terrain mesh stored in a GeoPackage file. If provided, the engine reads this mesh directly; if left empty, it downloads terrain and land-cover data around the database and builds a new mesh in the output directory.",
+   "label": "Reference GeoPackage",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ },
+ "UniformDistParams": {
+  "max": {
+   "advanced": false,
+   "help": "Upper bound of the uniform distribution used when drawing random values. Must be greater than or equal to the minimum value.",
+   "label": "Maximum Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  },
+  "min": {
+   "advanced": false,
+   "help": "Lower bound of the uniform distribution used when drawing random values. Must be less than or equal to the maximum value.",
+   "label": "Minimum Value",
+   "max": null,
+   "min": null,
+   "unit": ""
+  }
+ }
+}

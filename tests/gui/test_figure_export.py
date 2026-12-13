@@ -1,4 +1,4 @@
-"""Publication figures (heat maps and PSD / CDF plots) exported from the preview scene."""
+"""Publication figures exported from the preview: heat maps of the scene, engine I/N map and engine plots."""
 import os
 import sys
 
@@ -10,6 +10,14 @@ for _p in (os.path.join(_REPO, "sharc", "gui"), _REPO):
         sys.path.insert(0, _p)
 
 from core import figure_export  # noqa: E402
+
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+
+def _engine(name="es"):
+    import json
+    with open(os.path.join(DATA, f"engine_result_{name}.json"), encoding="utf-8") as fh:
+        return json.load(fh)
 
 
 def _scene():
@@ -25,11 +33,7 @@ def _scene():
                                  ("inr", 0, "dB", "Aggregate I/N"))}
     heat = {"n": n, "west": -48.0, "east": -47.9, "south": -15.1, "north": -15.0,
             "freq_mhz": 3500.0, "bandwidth_mhz": 100.0, "maps": maps}
-    q = np.linspace(0, 1, 60)
-    plots = {"imt": {"freq_mhz": 3500.0, "bandwidth_mhz": 100.0, "psd_dbm_mhz": -20.0},
-             "victim": {"freq_mhz": 3650.0, "bandwidth_mhz": 36.0, "name": "SINGLE_SPACE_STATION"},
-             "cdf": {"x": np.quantile(inr, q).round(1).tolist(), "p": q.round(3).tolist(), "unit": "dB"}}
-    return {"imt": {"heat": heat, "plots": plots}}        # composite scenes keep both under `imt`
+    return {"imt": {"heat": heat}}                        # composite scenes keep it under `imt`
 
 
 def test_scale_bar_length_is_round():
@@ -38,12 +42,25 @@ def test_scale_bar_length_is_round():
 
 
 def test_export_writes_raster_and_vector_for_every_map_and_the_plots(tmp_path):
-    paths = figure_export.export_figures(_scene(), str(tmp_path), dpi=100)
+    paths = figure_export.export_figures(_scene(), str(tmp_path), dpi=100, engine=_engine())
     names = {os.path.basename(p) for p in paths}
-    for stem in ("heatmap_psd", "heatmap_power", "heatmap_inr", "plots"):
+    for stem in ("heatmap_psd", "heatmap_power", "heatmap_inr", "heatmap_engine_inr", "plots"):
         for ext in ("png", "pdf", "svg"):
             assert f"sharc_{stem}.{ext}" in names
     assert all(os.path.getsize(p) > 1000 for p in paths)
+
+
+def test_satellite_victim_exports_only_the_engine_plots(tmp_path):
+    paths = figure_export.export_figures({}, str(tmp_path), dpi=80, formats=("png",), engine=_engine("sss"))
+    assert [os.path.basename(p) for p in paths] == ["sharc_plots.png"]
+
+
+def test_engine_plot_figure_title_carries_the_engine_numbers():
+    from core.heat_style import HeatStyle
+    fig = figure_export.engine_plots_figure(_engine(), style=HeatStyle(threshold_on=True, threshold_db=-6.0))
+    title = fig._suptitle.get_text()
+    assert "Victim I/N = +97.3 dB" in title and "I = 3.3 dBm, N = -94.0 dBm" in title and "FSPL" in title
+    assert len(fig.axes) == 3
 
 
 def test_file_menu_exports_the_real_preview_scene(win, tmp_path, monkeypatch):
@@ -55,9 +72,10 @@ def test_file_menu_exports_the_real_preview_scene(win, tmp_path, monkeypatch):
     scene = win.tab_preview._cesium_scene_provider("MACROCELL")
     monkeypatch.setenv("SHARC_SCREENSHOT_DIR", str(tmp_path))
     monkeypatch.setattr(win.tab_preview, "_cesium_embed", SimpleNamespace(bridge=SimpleNamespace(last_scene=scene)))
+    monkeypatch.setattr(win.tab_preview.engine_maps, "result", _engine())
     win._export_publication_figures()
     out = tmp_path / "figures"
-    assert (out / "sharc_heatmap_inr.png").stat().st_size > 5000
+    assert (out / "sharc_heatmap_engine_inr.png").stat().st_size > 5000
     assert (out / "sharc_plots.pdf").exists()
     assert json.loads(scene)
 

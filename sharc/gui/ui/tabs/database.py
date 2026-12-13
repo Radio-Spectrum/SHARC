@@ -221,8 +221,11 @@ class DatabaseTab(QWidget):
 
     def center_scenario_on_database(self):
         """Put the IMT reference (local frame origin) at the centre of the database sites."""
-        info = self._info if self._info.get("ok") else inspect_database(
-            str(self.state.get("db_file").get() or ""), str(self.state.get("db_delimiter").get() or ","))
+        # The cached info is refreshed by a timer: use it only if it describes the current file,
+        # otherwise a file picked just before turning "sites from database" on would be centred
+        # on the previous database.
+        fresh = self._info.get("ok") and getattr(self, "_info_key", None) == self._source_key()
+        info = self._info if fresh else inspect_database(*self._source_key())
         bbox = info.get("bbox") if info.get("ok") else None
         if not bbox:
             return
@@ -268,6 +271,10 @@ class DatabaseTab(QWidget):
             df = None
         self.station_table.set_data(df, self._load_overrides())
 
+    def _source_key(self):
+        return (str(self.state.get("db_file").get() or "").strip(),
+                str(self.state.get("db_delimiter").get() or ","))
+
     def refresh_info(self):
         path = str(self.state.get("db_file").get() or "").strip()
         if not path:
@@ -277,6 +284,7 @@ class DatabaseTab(QWidget):
             return
         info = inspect_database(path, str(self.state.get("db_delimiter").get() or ","))
         self._info = info
+        self._info_key = self._source_key()
         if not info["ok"]:
             self.lbl_info.setText(str(info["message"]))
             self.station_table.set_data(None, self._load_overrides())

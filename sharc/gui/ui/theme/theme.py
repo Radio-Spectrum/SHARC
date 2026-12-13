@@ -67,7 +67,7 @@ THEMES = {
         "icon_muted":    "#4A5568",
         "icon_on_accent":"#03181E",
     },
-    # Tema profissional (referência: QGIS/Altium/CST/Ansys): cinza neutro,
+    # Tema profissional de ferramenta de engenharia: cinza neutro,
     # campos rebaixados (inset), um único acento azul-aço.
     "graphite": {
         "bg_app":        "#1B1D20",
@@ -1134,6 +1134,29 @@ def _workbench_qss(t: dict) -> str:
     QToolButton#WorkflowStage[state="warn"] {{ color: {t['warn']}; }}
     QToolButton#WorkflowStage[state="error"] {{ color: {t['danger']}; }}
     QToolButton#WorkflowStage[state="active"] {{ color: {t['accent_strong']}; }}
+
+    /* Getting started */
+    QWidget#GuidePage, QWidget#GuideMenu, QScrollArea#GuideScroll {{ background: {t['bg_app']}; }}
+    QLabel#GuidePageTitle {{ color: {t['text_primary']}; font-size: 20px; font-weight: 600; }}
+    QLabel#GuideIntro, QLabel#GuideText {{ color: {t['text_secondary']}; font-size: 13px; }}
+    QLabel#GuideMuted {{ color: {t['text_muted']}; font-size: 12px; }}
+    QFrame#GuideCard {{ background: {t['bg_card']}; border: 1px solid {t['border']}; border-radius: 6px; }}
+    QFrame#GuideCard:hover {{ border-color: {t['accent']}; background: {t['bg_hover']}; }}
+    QFrame#GuideCard[selected="true"] {{ border: 1px solid {t['accent']}; background: {t['accent_soft']}; }}
+    QFrame#GuideDetails {{ background: {t['bg_panel']}; border: none; border-left: 1px solid {t['border']}; }}
+    QLabel#GuideTitle {{ color: {t['text_primary']}; font-size: 16px; font-weight: 600; }}
+    QLabel#GuideSteps {{ color: {t['text_secondary']}; font-size: 12px; }}
+    QScrollArea#GuideStepsScroll, QScrollArea#GuideStepsScroll QLabel {{ background: transparent; }}
+    QPushButton#GuideStart {{
+        background: {t['accent']};
+        color: {t['accent_text_on']};
+        border: none;
+        border-radius: 4px;
+        font-weight: 600;
+        padding: 6px 14px;
+    }}
+    QPushButton#GuideStart:hover {{ background: {t['accent_strong']}; }}
+    QPushButton#GuideStart:disabled {{ background: {t['bg_hover']}; color: {t['text_faint']}; }}
 
     /* Start Page */
     QWidget#StartPage, QWidget#StartBody, QScrollArea#StartScroll {{ background: {t['bg_app']}; }}

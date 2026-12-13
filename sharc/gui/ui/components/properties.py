@@ -1,4 +1,4 @@
-"""Tabela de propriedades estilo Ansys/Feko/Altium para os formulários do GUI.
+"""Tabela de propriedades (nome | valor | unidade) para os formulários do GUI.
 
 `restructure_page(root)` percorre uma página já construída e converte cada
 `QGroupBox` em uma seção recolhível, com uma linha por parâmetro:
@@ -574,6 +574,12 @@ def properties_qss(t: dict) -> str:
         padding: 0 8px;
         color: {t['text_secondary']};
         border-left: 1px solid {t['border_soft']};
+    }}
+    QLabel#PropLabel[edited="true"] {{ color: {t['text_primary']}; font-weight: 600; }}
+    QLabel#PropLabel[guided="true"] {{
+        color: {t['text_primary']};
+        border-left: 3px solid {t['warn']};
+        background: {t['bg_hover']};
     }}
     QFrame#PropCell {{ border: none; }}
     QLabel#PropUnit {{

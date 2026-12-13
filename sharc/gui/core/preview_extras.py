@@ -1,5 +1,5 @@
-"""Extra data for the 3D preview, all derived from the engine scene: UE links with a link budget, the PSD/CDF
-plots shown over the scene, and a short sequence of snapshots (UE redraws) to animate.
+"""Extra data for the 3D preview, all derived from the engine scene: UE links with a link budget and a short
+sequence of snapshots (UE redraws) to animate. The plots come from `core.engine_maps` / `core.engine_plots`.
 
 Link budget of a nominal downlink (free space, sector array gain from the engine, no power control):
 
@@ -70,43 +70,6 @@ def links(es, max_links: int = MAX_LINKS) -> Optional[List[Dict[str, Any]]]:
         result = None
     try:
         es._links = result
-    except Exception:                                        # noqa: BLE001
-        pass
-    return result
-
-
-def plots(es) -> Optional[Dict[str, Any]]:
-    """Data for the HUD plots: the IMT PSD against the victim band, and the CDF of I/N over the ground map."""
-    cached = getattr(es, "_plots", "unset")
-    if cached != "unset":
-        return cached
-    result = None
-    try:
-        from core import heatmap
-        p = es.params.imt
-        f, bw = float(p.frequency), float(p.bandwidth)
-        psd_level = float(p.bs.conducted_power) - float(p.bs.ohmic_loss) - 10.0 * math.log10(bw)
-        victim = None
-        try:
-            system = str(es.params.general.system).lower()
-            sp = getattr(es.params, system)
-            vf, vb = float(sp.frequency), float(sp.bandwidth)
-            victim = {"freq_mhz": vf, "bandwidth_mhz": vb, "name": str(es.params.general.system)}
-        except Exception:                                    # noqa: BLE001 - not every system exposes both
-            victim = None
-        heat = heatmap.compute(es)
-        cdf = None
-        if heat:
-            vals = np.sort(np.asarray(heat["maps"]["inr"]["values"], dtype=float))
-            q = np.linspace(0.0, 1.0, 60)
-            cdf = {"x": [round(float(v), 1) for v in np.quantile(vals, q)], "p": [round(float(v), 3) for v in q],
-                   "unit": "dB", "label": "I/N at ground receivers (isotropic, UE height)"}
-        result = {"imt": {"freq_mhz": f, "bandwidth_mhz": bw, "psd_dbm_mhz": round(psd_level, 1)},
-                  "victim": victim, "cdf": cdf}
-    except Exception:                                        # noqa: BLE001
-        result = None
-    try:
-        es._plots = result
     except Exception:                                        # noqa: BLE001
         pass
     return result

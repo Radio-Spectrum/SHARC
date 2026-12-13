@@ -186,20 +186,20 @@ def hex_sector_scene(topo_type: str, es: EngineScene) -> Dict[str, Any]:
         ],
         "source": "engine",
         "lobe": _bs_lobe(es),
+        "models": {"bs": _station_models(es, "bs")},
         "heat": _heatmaps(es),
         "links": _extra(es, "links"),
-        "plots": _extra(es, "plots"),
         "snapshots": _extra(es, "snapshots"),
     }
 
 
 def layers(es: EngineScene) -> Dict[str, Any]:
-    """Optional engine-derived layers (lobe, ground maps, UE links, HUD plots) for topologies with a local frame."""
-    return {"lobe": _bs_lobe(es), "heat": _heatmaps(es), "links": _extra(es, "links"), "plots": _extra(es, "plots")}
+    """Optional engine-derived layers (lobe, ground maps, UE links) for topologies with a local frame."""
+    return {"lobe": _bs_lobe(es), "heat": _heatmaps(es), "links": _extra(es, "links")}
 
 
 def _extra(es: EngineScene, name: str):
-    """Optional preview data from core/preview_extras (UE links, HUD plots, snapshot sequence), or None."""
+    """Optional preview data from core/preview_extras (UE links, snapshot sequence), or None."""
     try:
         from core import preview_extras
         return getattr(preview_extras, name)(es)
@@ -212,6 +212,15 @@ def _heatmaps(es: EngineScene):
     try:
         from core import heatmap
         return heatmap.compute(es)
+    except Exception:  # noqa: BLE001 - decoration only
+        return None
+
+
+def _station_models(es: EngineScene, kind: str):
+    """3D models sized and pointed from the engine (core/station_models), or None."""
+    try:
+        from core import station_models
+        return station_models.bs_models(es) if kind == "bs" else station_models.es_models(es)
     except Exception:  # noqa: BLE001 - decoration only
         return None
 

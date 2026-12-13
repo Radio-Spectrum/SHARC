@@ -47,14 +47,6 @@ def test_serving_station_is_the_strongest_one(win):
     assert int(power[0].argmax()) == link["bs"]
 
 
-def test_plots_describe_the_imt_psd_and_the_inr_cdf(win):
-    plots = _scene(win)["plots"]
-    assert plots["imt"]["bandwidth_mhz"] > 0 and plots["imt"]["freq_mhz"] > 0
-    cdf = plots["cdf"]
-    assert len(cdf["x"]) == len(cdf["p"]) == 60
-    assert cdf["x"] == sorted(cdf["x"]) and cdf["p"][0] == 0.0 and cdf["p"][-1] == 1.0
-
-
 def test_snapshots_redraw_the_ues_each_time(win):
     snaps = _scene(win)["snapshots"]
     assert len(snaps) == preview_extras.N_SNAPSHOTS

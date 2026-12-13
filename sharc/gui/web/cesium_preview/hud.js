@@ -55,6 +55,41 @@
       if (b) b.classList.toggle("on", !!on);
       if (window.pyBridge && window.pyBridge.set_legends_visible) window.pyBridge.set_legends_visible(!!on);
     },
+    // Colour scales of what is drawn (analysis map, gain lobes, interference contributions), bottom-left of the view.
+    // items: [{title, unit, vmin, vmax, stops: [[0..1, "#rrggbb"], ...]}]
+    setColorbars: function (items) {
+      var host = document.getElementById("hudColorbars");
+      if (!host) {
+        host = document.createElement("div");
+        host.id = "hudColorbars";
+        host.className = "panel";
+        document.body.appendChild(host);
+      }
+      host.innerHTML = "";
+      (items || []).forEach(function (it) {
+        var box = document.createElement("div");
+        box.className = "cb";
+        var t = document.createElement("div");
+        t.className = "cbTitle";
+        t.textContent = it.title + (it.unit ? " [" + it.unit + "]" : "");
+        var bar = document.createElement("div");
+        bar.className = "cbBar";
+        bar.style.background = "linear-gradient(to right, " + (it.stops || []).map(function (s) {
+          return s[1] + " " + (100 * s[0]).toFixed(1) + "%";
+        }).join(", ") + ")";
+        var ticks = document.createElement("div");
+        ticks.className = "cbTicks";
+        var n = 4, html = "";
+        for (var i = 0; i <= n; i++) {
+          var v = it.vmin + (it.vmax - it.vmin) * i / n;
+          html += "<span>" + (Math.abs(it.vmax - it.vmin) < 10 ? v.toFixed(1) : v.toFixed(0)) + "</span>";
+        }
+        ticks.innerHTML = html;
+        box.appendChild(t); box.appendChild(bar); box.appendChild(ticks);
+        host.appendChild(box);
+      });
+      host.style.display = (items && items.length) ? "block" : "none";
+    },
     setLegend: function (items) {
       try {
         var hudLegend = document.getElementById("hudLegend");

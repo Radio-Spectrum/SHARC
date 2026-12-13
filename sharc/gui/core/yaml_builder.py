@@ -308,6 +308,19 @@ def _apply_generic_system(app_state, system_type, result) -> None:
 
 
 def build_yaml_structure(app_state):
+    """YAML of the scenario: the legacy tabs' document with the catalog edits applied on top.
+
+    The parameter tree (`core/params`) is the user's view of every engine parameter; edits that
+    have no legacy variable are pinned in the model and written here.
+    """
+    doc = _build_from_tabs(app_state)
+    binding = getattr(app_state, "param_binding", None)
+    if binding is not None:
+        binding.apply(doc)
+    return doc
+
+
+def _build_from_tabs(app_state):
     """
     Constrói o dicionário completo do YAML extraindo os dados em tempo real.
     Gera blocos dinâmicos dependendo do tipo de sistema escolhido.

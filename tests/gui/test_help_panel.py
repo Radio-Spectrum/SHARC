@@ -101,8 +101,8 @@ def test_handbook_search_filters_topics(win):
     assert dock.topics.count() >= 10
 
 
-def test_feko_layout_toggles_and_reports_model_status(win):
-    win._set_layout_mode("feko", persist=False)
+def test_ribbon_layout_toggles_and_reports_model_status(win):
+    win._set_layout_mode("ribbon", persist=False)
     assert win.ribbon_toolbar.isVisible() and not win.main_toolbar.isVisible()
     assert win.dock_scenario.windowTitle() == "Items"
     assert win.ribbon.count() == 5

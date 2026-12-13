@@ -1,7 +1,7 @@
-"""Publication-quality figures from the preview scene: ground heat maps and the PSD / CDF plots.
+"""Publication-quality figures from the preview: ground heat maps, the engine I/N map and the engine plots.
 
-Works on the scene dict that the preview already builds (`heat` from `core.heatmap`, `plots` from
-`core.preview_extras`), so it needs neither the engine nor Qt. Figures use matplotlib's object API (no pyplot,
+Works on data the preview already holds (the scene `heat` from `core.heatmap`, the `core.engine_maps` result), so it
+neither runs the engine nor needs Qt. Figures use matplotlib's object API (no pyplot,
 so no global state and no GUI backend), a perceptually uniform colour map that survives grayscale printing and
 colour-blindness, and are saved as PNG (raster, 300 dpi) plus PDF/SVG (vector) for papers and ITU-R documents.
 """
@@ -79,7 +79,7 @@ def heatmap_figure(heat: Dict[str, Any], quantity: str, width_in: float = SINGLE
             levels = np.linspace(vmin, vmax, st.bands + 1)[1:-1] if st.bands >= 2 else np.linspace(vmin, vmax, 7)[1:-1]
             cs = ax.contour(xs, ys, z, levels=levels, colors="white", linewidths=0.4, alpha=0.7)
             ax.clabel(cs, fmt="%.0f", fontsize=5.5, inline=True)
-        if quantity == "inr" and st.threshold_on and vmin < st.threshold_db < vmax:
+        if quantity.endswith("inr") and st.threshold_on and vmin < st.threshold_db < vmax:
             ax.contour(xs, ys, z, levels=[st.threshold_db], colors="#00e5ff", linewidths=1.0, linestyles="--")
             ax.plot([], [], color="#00e5ff", ls="--", lw=1.0, label=f"I/N = {st.threshold_db:g} dB")
         bs = np.asarray(heat.get("bs_km") or [], dtype=float).reshape(-1, 2)
@@ -113,60 +113,45 @@ def _colormap(style, quantity: str, vmin: float, vmax: float):
     return cmap, Normalize(vmin=vmin, vmax=vmax)
 
 
-def plots_figure(plots: Dict[str, Any], width_in: float = DOUBLE_COLUMN_IN, style=None) -> Figure:
-    """IMT PSD against the victim band (left) and CDF of I/N over the ground map (right), with the I/N line of the style."""
+def engine_plots_figure(result: Dict[str, Any], width_in: float = DOUBLE_COLUMN_IN, style=None) -> Figure:
+    """The engine plots of the Plots panel (spectrum, interference by base station, I/N against distance) on white,
+    one per row so each keeps a readable width on a page, with the victim I/N of the same engine snapshot on top."""
+    from core import engine_plots
     from core.heat_style import HeatStyle
     st = (style or HeatStyle()).sanitized()
+    thr = st.threshold_db if st.threshold_on else None
     with _rc():
-        fig = _figure(width_in, width_in * 0.36)
-        ax_psd, ax_cdf = fig.subplots(1, 2)
-        imt, victim = plots["imt"], plots.get("victim")
-        f, bw, psd = imt["freq_mhz"], imt["bandwidth_mhz"], imt["psd_dbm_mhz"]
-        ax_psd.fill_between([f - bw / 2, f + bw / 2], -200, psd, color="#3b6fb6", alpha=0.85, label="IMT BS PSD")
-        lo, hi = f - bw * 1.2, f + bw * 1.2
-        if victim:
-            vf, vb = victim["freq_mhz"], victim["bandwidth_mhz"]
-            ax_psd.axvspan(vf - vb / 2, vf + vb / 2, color="#d9822b", alpha=0.35, label=f"{victim['name']} band")
-            lo, hi = min(lo, vf - vb * 1.2), max(hi, vf + vb * 1.2)
-        ax_psd.set_xlim(lo, hi)
-        ax_psd.set_ylim(psd - 30, psd + 22)
-        ax_psd.set_xlabel("Frequency [MHz]")
-        ax_psd.set_ylabel("PSD [dBm/MHz]")
-        ax_psd.set_title("Spectrum", loc="left")
-        ax_psd.legend(loc="upper left", fancybox=False, edgecolor="0.6", framealpha=0.9)
-        ax_psd.grid(True, lw=0.3, alpha=0.5)
-
-        cdf = plots.get("cdf")
-        if cdf:
-            ax_cdf.step(cdf["x"], cdf["p"], where="post", color="#3b6fb6", lw=1.3)
-            if st.threshold_on:
-                ax_cdf.axvline(st.threshold_db, color="#c0392b", ls="--", lw=0.9, label=f"I/N = {st.threshold_db:g} dB")
-            ax_cdf.set_xlabel(f"I/N [{cdf.get('unit', 'dB')}]")
-            ax_cdf.set_ylabel("CDF")
-            ax_cdf.set_ylim(0, 1.02)
-            ax_cdf.set_title("I/N over the ground map", loc="left")
-            if st.threshold_on:
-                ax_cdf.legend(loc="lower right", fancybox=False, edgecolor="0.6")
-            ax_cdf.grid(True, lw=0.3, alpha=0.5)
-        else:
-            ax_cdf.axis("off")
+        rows = 3 if (result.get("plots") or {}).get("distance") else 2
+        fig = _figure(width_in, 2.3 * rows + 0.3)
+        engine_plots.draw(fig, result, thr, engine_plots.LIGHT, font_pt=7.0, stacked=True)
+        s = engine_plots.summary(result, thr)
+        if s["inr_db"] is not None:
+            parts = [f"Victim I/N = {s['inr_db']:+.1f} dB (one engine snapshot)"]
+            if s["i_dbm"] is not None and s["noise_dbm"] is not None:
+                parts.append(f"I = {s['i_dbm']:.1f} dBm, N = {s['noise_dbm']:.1f} dBm")
+            parts.append(" · ".join(x for x in (s["channel"], s["link"], s["victim_antenna"]) if x))
+            fig.suptitle("   ".join(p for p in parts if p), x=0.01, ha="left", fontsize=8)
     return fig
 
 
 def export_figures(scene: Dict[str, Any], folder: str, dpi: int = 300,
-                   formats: Iterable[str] = ("png", "pdf", "svg"), prefix: str = "sharc", style=None) -> List[str]:
+                   formats: Iterable[str] = ("png", "pdf", "svg"), prefix: str = "sharc", style=None,
+                   engine: Optional[Dict[str, Any]] = None) -> List[str]:
     """Save every available figure of `scene` into `folder`; returns the written paths.
 
-    `style` (core.heat_style.HeatStyle) is the heat-map look chosen in the View panel."""
+    `style` (core.heat_style.HeatStyle) is the heat-map look chosen in the View panel. `engine` is the result of
+    `core.engine_maps.victim_inr_map` for the same scenario: its I/N map and its plots are the ones exported."""
     os.makedirs(folder, exist_ok=True)
     figures: Dict[str, Figure] = {}
     heat = _find(scene, "heat")
     if heat:
         for q in heat["maps"]:
             figures[f"heatmap_{q}"] = heatmap_figure(heat, q, style=style)
-    plots = _find(scene, "plots")
-    if plots:
-        figures["plots"] = plots_figure(plots, style=style)
+    engine = engine or {}
+    if (engine.get("maps") or {}).get("engine_inr"):
+        figures["heatmap_engine_inr"] = heatmap_figure(engine, "engine_inr", style=style)
+    if engine.get("plots"):
+        figures["plots"] = engine_plots_figure(engine, style=style)
     paths: List[str] = []
     for name, fig in figures.items():
         stem = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{prefix}_{name}")

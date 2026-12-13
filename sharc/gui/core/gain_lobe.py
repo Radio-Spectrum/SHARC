@@ -5,7 +5,8 @@ sector boresight), sampled on a sphere. The lobe is built as a closed surface wh
 over a fixed dynamic range, split into translucent colour bands (cold = side lobes, hot = main beam) and
 written as a GLB the 3D view instantiates once per sector.
 
-glTF frame: +Y up, +Z along the sector azimuth, +X to the right of it (so the model heading is the sector azimuth).
+glTF frame: +Y up, +Z along the sector azimuth, +X to the LEFT of it (counter-clockwise, like the engine azimuth;
+checked against CesiumJS in tests/gui/test_station_models.py), so the model heading is minus the sector azimuth.
 """
 from __future__ import annotations
 
@@ -32,12 +33,15 @@ def band_color(k: int) -> Tuple[float, float, float]:
     return _STOPS[min(k, len(_STOPS) - 1)]
 
 
-def sample_bs_gain(es, local_frame: bool = False) -> Optional[Dict[str, Any]]:
+def sample_bs_gain(es, local_frame: bool = False, steer: Tuple[float, float] = (0.0, 0.0)) -> Optional[Dict[str, Any]]:
     """Gain [dBi] of the first base-station sector on a (elevation, azimuth-offset) grid, from the engine antenna.
 
     `local_frame=True` takes the boresight in the site's own ENU frame (`pointn_*_local`). Wide-area networks
     (Macro_countries) need it: their global-frame elevation carries the Earth curvature between the site and
     the reference point, so it is not the sector downtilt.
+
+    `steer` = (azimuth, elevation) offset [deg] of the one beam from the boresight (engine convention: azimuth
+    counter-clockwise, elevation up).
 
     Returns {"dphi": (P,), "elev": (E,), "gain": (E, P), "peak": float, "az": float, "el": float} or None.
     """
@@ -52,7 +56,7 @@ def sample_bs_gain(es, local_frame: bool = False) -> Optional[Dict[str, Any]]:
         ant.beams_list, ant.w_vec_list = [], []
         if hasattr(ant, "co_correction_factor_list"):
             ant.co_correction_factor_list = []
-        ant.add_beam(az, 90.0 - el)                         # one beam on the sector boresight
+        ant.add_beam(az + steer[0], 90.0 - (el + steer[1]))  # one beam (on the sector boresight by default)
 
     dphi = np.arange(-180.0, 180.0 + 1e-6, D_PHI)
     elev = np.arange(-90.0, 90.0 + 1e-6, D_ELEV)
@@ -76,7 +80,7 @@ def lobe_range(data: Dict[str, Any]) -> Tuple[float, float]:
 
 
 def jet(t: np.ndarray) -> np.ndarray:
-    """STK-style rainbow: dark blue -> blue -> cyan -> green -> yellow -> red -> dark red. t in [0, 1] -> (..., 3)."""
+    """Rainbow scale: dark blue -> blue -> cyan -> green -> yellow -> red -> dark red. t in [0, 1] -> (..., 3)."""
     t = np.clip(np.asarray(t, dtype=float), 0.0, 1.0)
     r = np.clip(1.5 - np.abs(4.0 * t - 3.0), 0.0, 1.0)
     g = np.clip(1.5 - np.abs(4.0 * t - 2.0), 0.0, 1.0)
@@ -105,14 +109,14 @@ def _smooth_normals(pts: np.ndarray) -> np.ndarray:
 
 
 def build_lobe_model(data: Dict[str, Any]) -> model_factory.Model:
-    """Smooth radiation solid (unit radius at the peak), coloured per vertex with the rainbow scale like STK."""
+    """Smooth radiation solid (unit radius at the peak), coloured per vertex with the rainbow scale."""
     dphi, elev, gain = data["dphi"], data["elev"], data["gain"]
     lo, span = lobe_range(data)
     norm = np.clip((gain - lo) / span, 0.0, 1.0)                                # 0 = floor, 1 = peak
     r = np.maximum(norm, MIN_RADIUS)
     PH, EL = np.meshgrid(np.radians(dphi), np.radians(elev))
-    # glTF axes: +Z forward (azimuth offset 0), +X to the right, +Y up
-    pts = np.stack([-r * np.cos(EL) * np.sin(PH), r * np.sin(EL), r * np.cos(EL) * np.cos(PH)], axis=-1).astype(np.float32)
+    # glTF axes: +Z forward (azimuth offset 0), +X to the left (positive engine azimuth offset), +Y up
+    pts = np.stack([r * np.cos(EL) * np.sin(PH), r * np.sin(EL), r * np.cos(EL) * np.cos(PH)], axis=-1).astype(np.float32)
     normals, tris = _smooth_normals(pts)
     rgb = jet(norm.ravel())
     colors = np.concatenate([rgb, np.ones((rgb.shape[0], 1))], axis=1).astype(np.float32)

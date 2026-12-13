@@ -66,7 +66,7 @@ class HeatStyle:
 
     def mpl_cmap(self, quantity: str) -> str:
         """matplotlib colour map name for a map (`quantity` = 'psd', 'power' or 'inr')."""
-        name = PALETTES.get(self.sanitized().palette, "") or ("magma" if quantity == "inr" else "viridis")
+        name = PALETTES.get(self.sanitized().palette, "") or ("magma" if quantity.endswith("inr") else "viridis")
         return name + "_r" if self.reverse else name
 
     # ------------------------------------------------------------- settings

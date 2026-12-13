@@ -252,18 +252,6 @@ viewer.camera.percentageChanged = 0.02;
 viewer.camera.changed.addEventListener(updateGroundMode);
 viewer.camera.moveEnd.addEventListener(updateGroundMode);
 
-// Grade métrica local (referência de escala nas cenas locais).
-function addLocalGrid(toWorld, extentM, stepM) {
-  const n = Math.ceil(extentM / stepM);
-  for (let i = -n; i <= n; i++) {
-    const major = i % 5 === 0;
-    const col = Cesium.Color.fromCssColorString(major ? "#6b7480" : "#3a4048").withAlpha(major ? 0.55 : 0.35);
-    const c = i * stepM;
-    viewer.entities.add({ polyline: { positions: [toWorld(c, -extentM, 0.5), toWorld(c, extentM, 0.5)], width: major ? 1.4 : 1, material: col } });
-    viewer.entities.add({ polyline: { positions: [toWorld(-extentM, c, 0.5), toWorld(extentM, c, 0.5)], width: major ? 1.4 : 1, material: col } });
-  }
-}
-
 // Sol sobre a América do Sul (luz do dia, terminador visível ao afastar).
 viewer.clock.currentTime = Cesium.JulianDate.fromIso8601("2026-03-21T15:30:00Z");
 viewer.clock.shouldAnimate = false;
@@ -526,31 +514,40 @@ function addModel(name, uri, position, headingDeg, pitchDeg, opts = {}) {
   });
 }
 
+// Base-station site from the engine (core/station_models.py): a mast as tall as the antenna plus half a panel, and one
+// panel per sector with the engine array aperture, on the sector azimuth and tilted by its mechanical downtilt.
+// Model frame (checked against Cesium): glTF +Z = boresight, heading = -azimuth (engine: CCW from East), pitch = elevation.
+function addSiteModels(toWorld, x, y, sectors, models, mastIndex, nearM) {
+  const mast = models.masts[mastIndex] || models.masts[0];
+  addModel("Base-station mast", mast.uri, toWorld(x, y, 0), 0, 0, { nearM });
+  const arm = models.panel.arm_m + models.panel.depth_m / 2;
+  for (const s of sectors) {
+    const a = Cesium.Math.toRadians(s.azimuth_deg);
+    addModel(`Sector antenna ${s.azimuth_deg.toFixed(0)}°`, models.panel.uri,
+      toWorld(x + arm * Math.cos(a), y + arm * Math.sin(a), s.z), -s.azimuth_deg, -(s.downtilt_deg || 0), { nearM });
+  }
+}
+
+// Earth station from the engine: the pedestal turns with the azimuth only; the reflector (apex on the elevation axis)
+// takes azimuth and elevation, so the column stays vertical whatever the pointing.
+function addEarthStationModels(toWorld, s, m, azDeg, elDeg, nearM) {
+  addModel("Earth-station pedestal", m.pedestal.uri, toWorld(s.x, s.y, 0), -azDeg, 0, { nearM });
+  addModel(`Reflector ${m.reflector.diameter_m} m`, m.reflector.uri, toWorld(s.x, s.y, m.hinge_m), -azDeg, elDeg, { nearM });
+}
+
 function glow(color, power = 0.22) {
   return new Cesium.PolylineGlowMaterialProperty({ glowPower: power, color });
 }
 
-function addBeamCone(toWorld, entities, bx, by, bz, azDeg, downtiltDeg, length, color, halfAngleDeg = 12) {
-  const beamStart = entities.values.length;
-  const { apex, base } = beamConePositions(bx, by, bz, azDeg, downtiltDeg, length, halfAngleDeg);
-  const apexWorld = toWorld(apex[0], apex[1], apex[2]);
-  const baseWorld = base.map((p) => toWorld(p[0], p[1], p[2]));
-
-  entities.add({
-    polygon: {
-      hierarchy: baseWorld,
-      material: color.withAlpha(0.16),
-      outline: false,
-      perPositionHeight: true,
-    },
-  });
-  const radialStep = Math.max(1, Math.floor(base.length / 8));
-  for (let i = 0; i < base.length; i += radialStep) {
-    entities.add({
-      polyline: { positions: [apexWorld, baseWorld[i]], width: 2.5, material: glow(color.withAlpha(0.85), 0.3) },
-    });
-  }
-  for (const e of entities.values.slice(beamStart)) if (e.layer === undefined) tag(e, "beams");
+function addBeamCone(toWorld, entities, bx, by, bz, azDeg, downtiltDeg, length, color) {
+  // Antenna boresight: one thin line along the pointing direction. The beam width itself is shown by the
+  // analysis maps and the gain lobes, which come from the engine antenna (a fixed-angle cone would not).
+  const az = Cesium.Math.toRadians(azDeg), dt = Cesium.Math.toRadians(downtiltDeg);
+  const u = [Math.cos(dt) * Math.cos(az), Math.cos(dt) * Math.sin(az), -Math.sin(dt)];
+  tag(entities.add({
+    polyline: { positions: [toWorld(bx, by, bz), toWorld(bx + u[0] * length, by + u[1] * length, bz + u[2] * length)], width: 1.4,
+                material: color.withAlpha(0.75) },
+  }), "beams");
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -715,6 +712,10 @@ function publishLegend() {
     items.push({ id: "heat", title: m.title, unit: m.unit, vmin: lo, vmax: hi, stops: heatLegendStops(heatPaletteName(heat.mode)) });
   }
   if (window.pyBridge && window.pyBridge.set_legend) window.pyBridge.set_legend(JSON.stringify(items));
+  const jet = [0, 0.25, 0.5, 0.75, 1].map((t) => { const c = jetRGB(t); return [t, `rgb(${c[0]},${c[1]},${c[2]})`]; });
+  if (window.SharcHud && window.SharcHud.setColorbars)
+    window.SharcHud.setColorbars(items.map((it) => ({ ...it, stops: it.stops || jet })));
+  publishCaps();
 }
 
 // ── 3D antenna gain lobes (a GLB built by core/gain_lobe.py from the engine antenna, one instance per sector)
@@ -757,15 +758,40 @@ function setLobes(on) {
 })();
 
 // ── Ground heat map (PSD / I/N / strongest-BS power, computed by core/heatmap.py from the engine scene)
-const heat = { mode: "", ent: null, data: null, sat: null };
-function heatSource() { return heat.mode.startsWith("sat_") ? heat.sat : heat.data; }
-function heatOrder() {                                    // IMT maps, plus the satellite footprint maps when there is a satellite
-  const order = ["", "psd", "inr", "power"];
+const heat = { mode: "", want: "", ent: null, data: null, sat: null, engine: null, engineWhy: "", touched: false };
+
+// A scene opens on the I/N ground map (what an interference study reads first), unless the user has already
+// picked a map with the heat button; then that choice is kept across scenes.
+function heatSrcOf(id) {
+  if (!id) return null;
+  return id.startsWith("engine_") ? heat.engine : id.startsWith("sat_") ? heat.sat : heat.data;
+}
+function heatAvailable(id) { const s = heatSrcOf(id); return !!(s && s.maps && s.maps[id]); }
+function autoHeat() {
+  const want = heat.touched ? heat.want : "engine_inr";
+  setHeat(heatAvailable(want) ? want : "");
+}
+
+// Victim I/N computed by the engine (core/engine_maps.py), delivered after the scene because it runs a snapshot.
+// `payload` is the map, or {unavailable: reason}.
+function setEngineMap(payload) {
+  const obj = typeof payload === "string" ? JSON.parse(payload) : payload;
+  heat.engine = obj && obj.maps ? obj : null;
+  heat.engineWhy = obj && obj.unavailable ? obj.unavailable : "";
+  autoHeat();
+  publishCaps();
+}
+window.setEngineMap = setEngineMap;
+function heatSource() { return heatSrcOf(heat.mode); }
+function heatOrder() {                                    // engine maps first, IMT maps, satellite footprint maps
+  const order = [""];
+  if (heat.engine) order.push(...Object.keys(heat.engine.maps));
+  order.push("psd", "power");
   if (heat.sat) order.push(...Object.keys(heat.sat.maps));
   return order;
 }
 
-// STK-style rainbow: antenna lobes, BS interference contribution and UE link SNR (same stops as the Qt legend)
+// Rainbow scale: antenna lobes, BS interference contribution and UE link SNR (same stops as the Qt legend)
 function jetRGB(t) {
   t = Math.min(1, Math.max(0, t));
   const f = (c) => Math.round(255 * Math.min(1, Math.max(0, 1.5 - Math.abs(4 * t - c))));
@@ -795,7 +821,7 @@ const heatStyle = { palette: "auto", reverse: false, vmin: null, vmax: null, opa
                     threshold: -6 };                      // threshold: I/N protection contour [dB] or null
 
 function heatPaletteName(mode) {
-  return heatStyle.palette !== "auto" && HEAT_RGB[heatStyle.palette] ? heatStyle.palette : (mode === "inr" ? "magma" : "viridis");
+  return heatStyle.palette !== "auto" && HEAT_RGB[heatStyle.palette] ? heatStyle.palette : (/inr$/.test(mode) ? "magma" : "viridis");
 }
 function heatRange(m) {                                  // manual range when set, else the one of the map
   const lo = heatStyle.vmin, hi = heatStyle.vmax;
@@ -837,7 +863,7 @@ function renderHeatCanvas(m, n, mode) {
   const ctx = cv.getContext("2d");
   const img = ctx.createImageData(S, S);
   const [vmin, vmax] = heatRange(m), span = vmax - vmin;
-  const name = heatPaletteName(mode), bands = heatStyle.bands, thr = mode === "inr" ? heatStyle.threshold : null;
+  const name = heatPaletteName(mode), bands = heatStyle.bands, thr = /inr$/.test(mode) ? heatStyle.threshold : null;
   const rawStep = span / 8, mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
   const niceStep = [1, 2, 5, 10].map((k) => k * mag).reduce((a, b) => (Math.abs(b - rawStep) < Math.abs(a - rawStep) ? b : a));
   const step = bands >= 2 ? span / bands : niceStep, origin = bands >= 2 ? vmin : 0;   // lines on the band edges
@@ -918,7 +944,9 @@ function setHeat(mode) {
     viewer.scene.requestRender();
     return;
   }
-  setStatus(`${m.title}: ${lo.toFixed(0)} to ${hi.toFixed(0)} ${m.unit} (free space, nominal full power${src.freq_mhz ? ", " + src.freq_mhz + " MHz" : ""})`);
+  const how = src.model ? `engine: ${src.model.channel} channel, ${String(src.model.link).toLowerCase()}, victim antenna ${src.model.victim_antenna}`
+                        : `free space, nominal full power${src.freq_mhz ? ", " + src.freq_mhz + " MHz" : ""}`;
+  setStatus(`${m.title}: ${lo.toFixed(0)} to ${hi.toFixed(0)} ${m.unit} (${how})`);
   viewer.scene.requestRender();
 }
 
@@ -952,8 +980,9 @@ function setHeat(mode) {
   const btn = document.getElementById("btnHeat");
   if (btn) btn.addEventListener("click", () => {
     if (!heat.data && !heat.sat) { setStatus("No heat map for this scene"); return; }
+    heat.touched = true;
     const order = heatOrder();
-    setHeat(order[(order.indexOf(heat.mode) + 1) % order.length]);
+    heat.want = order[(order.indexOf(heat.mode) + 1) % order.length]; setHeat(heat.want);
   });
 })();
 
@@ -972,7 +1001,10 @@ function addRoleLabel(position, name, role, heightPx) {
       font: "bold 13px 'Segoe UI', Arial, sans-serif", fillColor: col, outlineColor: Cesium.Color.BLACK, outlineWidth: 3,
       style: Cesium.LabelStyle.FILL_AND_OUTLINE, showBackground: true,
       backgroundColor: Cesium.Color.fromCssColorString("#14161899"),
-      verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -(heightPx || 22)),
+      // victim above its anchor, interferer below: when the victim sits inside the network the two labels
+      // share an anchor area and used to print over each other
+      verticalOrigin: role === "interferer" ? Cesium.VerticalOrigin.TOP : Cesium.VerticalOrigin.BOTTOM,
+      pixelOffset: new Cesium.Cartesian2(0, role === "interferer" ? (heightPx || 22) : -(heightPx || 22)),
       disableDepthTestDistance: Number.POSITIVE_INFINITY,
     },
   });
@@ -1019,208 +1051,13 @@ function setInterf(on) {
   if (btn) btn.addEventListener("click", () => setInterf(!interf.on));
 })();
 
-// ── Wave overlays: first Fresnel zones, wavefronts and spreading rays (data from core/wave_overlay.py).
-//    Geometry comes from the scene (base-station positions/boresight, victim position); free space, no terrain.
-const waves = {
-  data: null, reach: 2000, bsH: 25, exag: 10, timer: null,
-  on: { fresnel: false, front: false, spread: false },
-  ents: { fresnel: [], front: [], spread: [] },
-};
-const WAVE_MAX_LINKS = 6;
-const WAVE_EXAG_STEPS = [1, 10, 50];
-
+// Unit vector of an antenna boresight (azimuth from x/east, elevation above the horizon) in world coordinates.
 function bsDirWorld(toWorld, x, y, z, azDeg, elDeg) {
   const az = Cesium.Math.toRadians(azDeg), el = Cesium.Math.toRadians(elDeg);
   const u = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
   const p0 = toWorld(x, y, z), p1 = toWorld(x + u[0] * 100, y + u[1] * 100, z + u[2] * 100);
   return Cesium.Cartesian3.normalize(Cesium.Cartesian3.subtract(p1, p0, new Cesium.Cartesian3()), new Cesium.Cartesian3());
 }
-
-// Base stations to draw: strongest interferers toward the victim; without a victim, an even pick of the network.
-function waveBsList() {
-  const n = interf.bsWorld.length;
-  if (!n) return [];
-  const d = interf.data;
-  const idx = [];
-  if (interf.victimWorld) {
-    const key = (i) => (d && d.contrib && d.contrib.length === n) ? -d.contrib[i]
-                                                                  : Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld);
-    for (let i = 0; i < n; i++) idx.push(i);
-    idx.sort((a, b) => key(a) - key(b));
-    return idx.slice(0, WAVE_MAX_LINKS);
-  }
-  const step = Math.max(1, Math.floor(n / WAVE_MAX_LINKS));
-  for (let i = 0; i < n && idx.length < WAVE_MAX_LINKS; i += step) idx.push(i);
-  return idx;
-}
-
-function waveFrame(axis, up, axisIsX) {       // rotation whose local X (or Z) axis is `axis`
-  const a = Cesium.Cartesian3.normalize(axis, new Cesium.Cartesian3());
-  let p = Cesium.Cartesian3.cross(up, a, new Cesium.Cartesian3());
-  if (Cesium.Cartesian3.magnitude(p) < 1e-6) p = Cesium.Cartesian3.cross(Cesium.Cartesian3.UNIT_Z, a, new Cesium.Cartesian3());
-  Cesium.Cartesian3.normalize(p, p);
-  const q = Cesium.Cartesian3.cross(a, p, new Cesium.Cartesian3());
-  // axisIsX: columns (a, p, q); else columns (p, q, a) so that local Z = axis
-  const [c0, c1, c2] = axisIsX ? [a, p, q] : [p, q, a];
-  return Cesium.Quaternion.fromRotationMatrix(new Cesium.Matrix3(
-    c0.x, c1.x, c2.x, c0.y, c1.y, c2.y, c0.z, c1.z, c2.z));
-}
-
-function clearWaves(kind) {
-  for (const e of waves.ents[kind]) viewer.entities.remove(e);
-  waves.ents[kind] = [];
-}
-
-function waveStatus(msg) { setStatus(msg); viewer.scene.requestRender(); }
-
-function setFresnel(on) {
-  waves.on.fresnel = !!on;
-  clearWaves("fresnel");
-  const btn = document.getElementById("btnFresnel");
-  const w = waves.data;
-  const near = (i) => interf.victimWorld && Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld) <= 200000;
-  const list = waves.on.fresnel ? waveBsList().filter(near) : [];
-  const usable = !!(w && interf.victimWorld && list.length);
-  if (btn) btn.classList.toggle("on", waves.on.fresnel && usable);
-  if (!waves.on.fresnel) { viewer.scene.requestRender(); return; }
-  if (!usable) {
-    waveStatus(interf.victimWorld
-      ? "Fresnel zones are drawn for terrestrial links (up to 200 km); this victim is farther away (satellite)"
-      : "Fresnel zones need a victim system to draw the links to (choose a victim system in General)");
-    return;
-  }
-  let sample = null;
-  for (const i of list) {
-    const A = interf.bsWorld[i], B = interf.victimWorld;
-    const dist = Cesium.Cartesian3.distance(A, B);
-    const a = (dist + w.wavelength_m / 2) / 2;
-    const b = Math.sqrt(Math.max(a * a - dist * dist / 4, 0));
-    if (!sample) sample = { dist, b };
-    const mid = Cesium.Cartesian3.midpoint(A, B, new Cesium.Cartesian3());
-    const u = Cesium.Cartesian3.subtract(B, A, new Cesium.Cartesian3());
-    const up = Cesium.Cartesian3.normalize(mid, new Cesium.Cartesian3());
-    waves.ents.fresnel.push(viewer.entities.add({
-      position: mid, orientation: waveFrame(u, up, true),
-      ellipsoid: {
-        radii: new Cesium.Cartesian3(a, b * waves.exag, b * waves.exag),
-        material: Cesium.Color.fromCssColorString("#7CFC9A").withAlpha(0.13),
-        outline: true, outlineColor: Cesium.Color.fromCssColorString("#7CFC9A").withAlpha(0.55),
-        slicePartitions: 20, stackPartitions: 20, subdivisions: 24,
-      },
-    }));
-  }
-  waveStatus(`First Fresnel zone of the ${list.length} strongest links (wavelength ${(w.wavelength_m * 100).toFixed(1)} cm). ` +
-    `Strongest link: ${(sample.dist / 1000).toFixed(1)} km, radius at mid-path ${sample.b.toFixed(1)} m; ` +
-    `drawn ${waves.exag}x wider so it is visible (Alt+click changes the exaggeration; free space, no terrain)`);
-}
-
-function setFront(on) {
-  waves.on.front = !!on;
-  clearWaves("front");
-  if (waves.timer) { clearInterval(waves.timer); waves.timer = null; }
-  const btn = document.getElementById("btnWavefront");
-  const w = waves.data;
-  const list = waves.on.front ? waveBsList() : [];
-  const usable = !!(w && list.length && interf.bsBore.length);
-  if (btn) btn.classList.toggle("on", waves.on.front && usable);
-  if (!waves.on.front) { viewer.scene.requestRender(); return; }
-  if (!usable) { waveStatus("No base-station antenna to draw wavefronts for in this scene"); return; }
-  const shells = 8;
-  const cone = Math.min(Math.PI / 2, Cesium.Math.toRadians(Math.max(w.hpbw_deg, 4) * 1.2));
-  const t0 = performance.now();
-  for (const i of list) {
-    // reach: toward a nearby victim up to it; a far one (satellite) would scale everything out of sight, so cap it
-    const reach = Math.min(interf.victimWorld ? Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld) : Infinity,
-                           waves.reach * 3);
-    const spacing = reach / shells;
-    const up = Cesium.Cartesian3.normalize(interf.bsWorld[i], new Cesium.Cartesian3());
-    const orient = waveFrame(interf.bsBore[i], up, false);
-    for (let k = 0; k < shells; k++) {
-      const radii = new Cesium.CallbackProperty(() => {
-        const phase = ((performance.now() - t0) / 4000) % 1;           // schematic propagation, 4 s per spacing
-        const r = Math.max(1, (k + phase) * spacing);
-        return new Cesium.Cartesian3(r, r, r);
-      }, false);
-      waves.ents.front.push(viewer.entities.add({
-        position: interf.bsWorld[i], orientation: orient,
-        ellipsoid: {
-          radii, minimumCone: 0, maximumCone: cone,
-          material: Cesium.Color.fromCssColorString("#4FC3F7").withAlpha(0.07),
-          outline: true, outlineColor: Cesium.Color.fromCssColorString("#4FC3F7").withAlpha(0.5),
-          slicePartitions: 24, stackPartitions: 6, subdivisions: 24,
-        },
-      }));
-    }
-  }
-  waves.timer = setInterval(() => viewer.scene.requestRender(), 50);
-  waveStatus(`Wavefronts of ${list.length} base stations: constant-phase caps inside the half-power cone ` +
-    `(${w.hpbw_deg.toFixed(1)} deg), drawn every reach/${shells} (schematic spacing: the real wavelength is ` +
-    `${(w.wavelength_m * 100).toFixed(1)} cm)`);
-}
-
-function setSpread(on) {
-  waves.on.spread = !!on;
-  clearWaves("spread");
-  const btn = document.getElementById("btnSpread");
-  const w = waves.data;
-  const list = waves.on.spread ? waveBsList() : [];
-  const usable = !!(w && w.rays && w.rays.length && list.length && interf.bsDir.length);
-  if (btn) btn.classList.toggle("on", waves.on.spread && usable);
-  if (!waves.on.spread) { viewer.scene.requestRender(); return; }
-  if (!usable) { waveStatus("No antenna gain samples to draw the spreading rays"); return; }
-  const floor = -25;
-  for (const i of list) {
-    // reach: toward a nearby victim up to it; a far one (satellite) would scale everything out of sight, so cap it
-    const reach = Math.min(interf.victimWorld ? Cesium.Cartesian3.distance(interf.bsWorld[i], interf.victimWorld) : Infinity,
-                           waves.reach * 3);
-    const up = Cesium.Cartesian3.normalize(interf.bsWorld[i], new Cesium.Cartesian3());
-    for (const [daz, del, rel] of w.rays) {
-      const dir = interf.bsDir[i](daz, del);
-      const sinEl = Cesium.Cartesian3.dot(dir, up);
-      let len = reach;
-      if (sinEl < -1e-3) len = Math.min(reach, waves.bsH / -sinEl);          // stops where it meets the ground
-      const end = Cesium.Cartesian3.add(interf.bsWorld[i], Cesium.Cartesian3.multiplyByScalar(dir, len, new Cesium.Cartesian3()),
-                                        new Cesium.Cartesian3());
-      const t = (rel - floor) / -floor;                                       // 1 at the peak, 0 at the floor
-      const [r, g, b] = jetRGB(t);
-      waves.ents.spread.push(viewer.entities.add({
-        polyline: { positions: [interf.bsWorld[i], end], width: 1.2, arcType: Cesium.ArcType.NONE,
-                    material: Cesium.Color.fromBytes(r, g, b, Math.round(70 + 150 * t)) },
-      }));
-    }
-  }
-  waveStatus(`Spreading rays of ${list.length} base stations: ${w.rays.length} directions per station sampled from the ` +
-    `engine antenna (peak ${w.peak_dbi} dBi), coloured from the peak (red) down to ${floor} dB (blue); ` +
-    `rays aimed down stop at the ground (geometric spreading, no multipath or clutter scattering)`);
-}
-
-waves.reset = function (scene) {
-  for (const k of Object.keys(waves.ents)) clearWaves(k);
-  if (waves.timer) { clearInterval(waves.timer); waves.timer = null; }
-  waves.data = (scene && scene.waves) || null;
-  waves.reach = ((scene && scene.hex_radius_m) || 1000) * 2;
-  waves.bsH = (scene && scene.bs_height_m) || 25;
-  const was = { ...waves.on };
-  setTimeout(() => {                                   // the scene is built synchronously after this reset
-    if (was.fresnel) setFresnel(true);
-    if (was.front) setFront(true);
-    if (was.spread) setSpread(true);
-  }, 0);
-};
-
-(function wireWaveButtons() {
-  const f = document.getElementById("btnFresnel");
-  if (f) f.addEventListener("click", (ev) => {
-    if (ev.altKey) {
-      waves.exag = WAVE_EXAG_STEPS[(WAVE_EXAG_STEPS.indexOf(waves.exag) + 1) % WAVE_EXAG_STEPS.length];
-      setFresnel(true);
-    } else setFresnel(!waves.on.fresnel);
-  });
-  const w = document.getElementById("btnWavefront");
-  if (w) w.addEventListener("click", () => setFront(!waves.on.front));
-  const s = document.getElementById("btnSpread");
-  if (s) s.addEventListener("click", () => setSpread(!waves.on.spread));
-})();
 
 // ── UE links (colour = SNR) with their link budget; click one to open it in the "Link budget" window
 const links = { on: false, ents: [], data: null };
@@ -1303,13 +1140,13 @@ function renderHexSectorScene(scene) {
   heat.data = scene.heat || null;
   heat.sat = null;
   heat.ent = null;                                  // the old entity went away with the scene
+  setTimeout(autoHeat, 0);
   if (snap.timer) { clearInterval(snap.timer); snap.timer = null; const pb = document.getElementById("btnPlay"); if (pb) pb.classList.remove("on"); }
   links.ents = []; links.data = scene.links || null;
   for (const l of interf.lines) viewer.entities.remove(l);
   interf.lines = []; interf.bsEnts = []; interf.bsWorld = []; interf.bsBore = []; interf.bsDir = [];
-  interf.victimWorld = null; interf.data = scene.interference || null; waves.reset(scene);
+  interf.victimWorld = null; interf.data = scene.interference || null;
   snap.frames = scene.snapshots || null; snap.ues = []; snap.bs = scene.base_stations; snap.idx = 0;
-  if (window.pyBridge && window.pyBridge.set_plots) window.pyBridge.set_plots(JSON.stringify(scene.plots || null));
   const { toWorld } = makeEnuHelpers(scene.reference);
   const bsHeightM = scene.bs_height_m;
   const ueHeightM = scene.ue_height_m;
@@ -1321,7 +1158,6 @@ function renderHexSectorScene(scene) {
     for (const hc of scene.hex_centers) ext = Math.max(ext, Math.abs(hc.x), Math.abs(hc.y));
     ext += scene.hex_radius_m * 1.6;
     const step = Math.pow(10, Math.floor(Math.log10(ext / 6)));
-    addLocalGrid(toWorld, Math.ceil(ext / step) * step, step);
   }
 
   // Hex cells
@@ -1360,9 +1196,14 @@ function renderHexSectorScene(scene) {
     const siteKey = `${bs.x.toFixed(1)},${bs.y.toFixed(1)}`;
     if (!renderHexSectorScene._sites.has(siteKey)) {
       renderHexSectorScene._sites.add(siteKey);
-      const towerPos = toWorld(bs.x, bs.y, 0);
-      addModel("Base station", "/models/tower.glb", towerPos, -bs.azimuth_deg, 0,
-        { scale: Math.max(1, bsHeightM / 30), nearM: 2500 });
+      const bsModels = scene.models && scene.models.bs;
+      if (bsModels) {
+        const sectors = scene.base_stations.filter(o => `${o.x.toFixed(1)},${o.y.toFixed(1)}` === siteKey);
+        addSiteModels(toWorld, bs.x, bs.y, sectors, bsModels, bsModels.mast_of[scene.base_stations.indexOf(bs)], 2500);
+      } else {
+        addModel("Base station", "/models/tower.glb", toWorld(bs.x, bs.y, 0), -bs.azimuth_deg, 0,
+          { scale: Math.max(1, bsHeightM / 30), nearM: 2500 });
+      }
     }
     const bsPoint = viewer.entities.add({
       position: worldPos,
@@ -1426,7 +1267,6 @@ function renderHexSectorScene(scene) {
     links.ents.push(ent);
   }
 
-  if (scene.roles) addRoleLabel(toWorld(0, 0, bsHeightM + 40), "IMT network", scene.roles.imt, 30);
   if (heat.mode) setHeat(heat.mode);                 // keep the chosen map across redraws
   viewer.zoomTo(viewer.entities);
   setStatus(
@@ -1440,14 +1280,13 @@ function renderHexSectorScene(scene) {
 // in a composite scene they draw after the IMT network and would wipe its layers.
 function resetEngineLayers(scene) {
   lobes.ents = []; lobes.info = scene.lobe || null;
-  heat.data = scene.heat || null; heat.sat = null; heat.ent = null;
+  heat.data = scene.heat || null; heat.sat = null; heat.ent = null; setTimeout(autoHeat, 0);
   if (snap.timer) { clearInterval(snap.timer); snap.timer = null; const pb = document.getElementById("btnPlay"); if (pb) pb.classList.remove("on"); }
   links.ents = []; links.data = scene.links || null;
   for (const l of interf.lines) viewer.entities.remove(l);
   interf.lines = []; interf.bsEnts = []; interf.bsWorld = []; interf.bsBore = []; interf.bsDir = [];
-  interf.victimWorld = null; interf.data = scene.interference || null; waves.reset(scene);
+  interf.victimWorld = null; interf.data = scene.interference || null;
   snap.frames = null; snap.ues = []; snap.bs = scene.base_stations || []; snap.idx = 0;
-  if (window.pyBridge && window.pyBridge.set_plots) window.pyBridge.set_plots(JSON.stringify(scene.plots || null));
 }
 
 // Serving-BS links (local ENU), coloured by SNR; click one for its link budget
@@ -1529,7 +1368,7 @@ function renderCountryNetwork(scene) {
   const R = Math.max(c.cell_radius_m || 1000, 200);
   const detailed = sites.length <= 300;               // towers, cones and lobes only while the entity count stays low
   lobes.ents = []; lobes.info = c.lobe || null;
-  heat.data = c.heat || null; heat.ent = null;
+  heat.data = c.heat || null; heat.ent = null; setTimeout(autoHeat, 0);
   links.ents = []; links.data = c.links || null;
   snap.frames = null; snap.ues = []; snap.idx = 0;
   const near = new Cesium.DistanceDisplayCondition(0, Math.max(60 * R, 150000));
@@ -1583,7 +1422,6 @@ function renderCountryNetwork(scene) {
     ent.linkInfo = k; ent.linkOrig = k; ent.show = links.on;
     links.ents.push(ent);
   }
-  if (window.pyBridge && window.pyBridge.set_plots) window.pyBridge.set_plots(JSON.stringify(null));
   if (heat.mode) setHeat(heat.mode);                    // keep the chosen map across redraws
   const nUe = c.ue_total || (c.ues || []).length;
   scene._countryStatus = `${sites.length} sites, ${nUe} UE, cell radius ${(R / 1000).toFixed(1)} km`;
@@ -1613,9 +1451,6 @@ function renderSingleSpaceStationScene(scene) {
   heat.sat = scene.footprint || null;                 // satellite footprint maps join the heat-map button
   interf.victimWorld = satWorld;
   addRoleLabel(satWorld, "satellite", scene.roles && scene.roles.system, 44);
-  if (window.pyBridge && window.pyBridge.set_satellite) {
-    window.pyBridge.set_satellite(JSON.stringify(scene.footprint ? scene.footprint.summary : null));
-  }
   if (scene.show_heat && heat.sat && heat.sat.maps[scene.show_heat]) {   // "Show gain map" in the View panel
     heat.fromCheckbox = true;
     setHeat(scene.show_heat);
@@ -1857,9 +1692,14 @@ function renderSingleStationScene(scene) {
   addRoleLabel(worldPos, "earth station", scene.roles && scene.roles.system, 40);
 
   // Dish model, pointed with the station azimuth/elevation
-  addModel("Earth station", "/models/earth_station.glb", groundPos,
-    -(scene.antenna_azimuth_deg || 0), (scene.antenna_elevation_deg || 0),
-    { nearM: 1500 });
+  const esModels = scene.models && scene.models.es;
+  if (esModels) {
+    addEarthStationModels(toWorld, s, esModels, scene.antenna_azimuth_deg || 0, scene.antenna_elevation_deg || 0, 1500);
+  } else {
+    addModel("Earth station", "/models/earth_station.glb", groundPos,
+      -(scene.antenna_azimuth_deg || 0), (scene.antenna_elevation_deg || 0),
+      { nearM: 1500 });
+  }
   if (scene.lobe) {                                   // 3D gain lobe of the dish, same pointing as the dish model
     const lobe = addModel("Earth station antenna lobe", scene.lobe.uri, worldPos,
       -(scene.antenna_azimuth_deg || 0), (scene.antenna_elevation_deg || 0),
@@ -2130,11 +1970,56 @@ function hudFromScene(scene, system) {
 
 // Legend rows; those with a `layer` are click-to-hide (see hud.js). Only layers present in the scene are listed.
 function legendItems(scene, sys) {
+  caps.layers = _legendItems(scene, sys);
+  setTimeout(publishCaps, 0);
+  return caps.layers;
+}
+
+// What the current scene offers, for the Scene panel of the application (it shows only what applies here).
+var caps = { layers: [] };     // var: publishLegend may run before this line during start-up
+function _btnOn(id) { const b = document.getElementById(id); return !!(b && b.classList.contains("on")); }
+function publishCaps() {
+  try { _publishCaps(); } catch (e) { /* start-up: the scene state is not built yet */ }
+}
+function _publishCaps() {
+  const mapInfo = (id) => {
+    const src = id.startsWith("engine_") ? heat.engine : id.startsWith("sat_") ? heat.sat : heat.data;
+    const m = src && src.maps && src.maps[id];
+    return m ? { id, title: m.title, unit: m.unit } : null;
+  };
+  const out = {
+    layers: (caps.layers || []).filter((it) => it && it.layer).map((it) => ({ id: it.layer, label: it.label, color: it.color,
+                                                                         on: layerOn(it.layer) })),
+    maps: heatOrder().filter(Boolean).map(mapInfo).filter(Boolean),
+    map: heat.mode, engine_why: heat.engineWhy,
+    engine: heat.engine ? { victim: heat.engine.victim, model: heat.engine.model } : null,
+    tools: {
+      links: { available: !!(links.data && links.data.length), on: links.on },
+      interf: { available: !!(interf.data && interf.data.contrib), on: interf.on },
+      lobes: { available: !!lobes.info, on: lobes.on },
+      play: { available: !!(snap.frames && snap.frames.length > 1), on: _btnOn("btnPlay") },
+      street: { available: true, on: _btnOn("btnStreet") },
+      place: { available: true, on: _btnOn("btnPlace") },
+      grid: { available: true, on: _btnOn("btnGrid") },
+      light: { available: true, on: _btnOn("btnLight") },
+      legend: { available: true, on: _btnOn("btnLegend") },
+    },
+    mode: (document.getElementById("btnMode") || {}).textContent || "3D",
+  };
+  if (window.pyBridge && window.pyBridge.set_caps) window.pyBridge.set_caps(JSON.stringify(out));
+}
+window.publishCaps = publishCaps;
+// Scene panel actions: press a tool (same behaviour as its old button), choose a map, show or hide a layer.
+window.sharcPress = function (id) { const b = document.getElementById(id); if (b) b.click(); setTimeout(publishCaps, 0); };
+window.sharcMap = function (mode) { heat.touched = true; heat.want = mode || ""; setHeat(heat.want); };
+window.sharcLayer = function (name, on) { setLayer(name, !!on); publishCaps(); };
+
+function _legendItems(scene, sys) {
   const country = scene.country || (sys && sys.country);
   const items = [{ color: "#4fc3f7", label: "Base station / sector", layer: "bs" }];
   if (country) items.push({ color: "#7986cb", label: "Cell", layer: "cells" }, { color: "#ffd54f", label: "Sector", layer: "sectors" });
   items.push({ color: "#ef5350", label: "UE", layer: "ues" });
-  if (!country) items.push({ color: "#ffd54f", label: "Beam", layer: "beams" }, { color: "#7986cb", label: "Cell", layer: "cells" });
+  if (!country) items.push({ color: "#ffd54f", label: "Antenna boresight", layer: "beams" }, { color: "#7986cb", label: "Cell", layer: "cells" });
   if (sys && sys.satellite) {
     items.push({ color: "#ff1744", label: `Satellite${sys.roles && sys.roles.system ? " (" + sys.roles.system + ")" : ""}`, layer: "sat" },
                { color: "#ff1744", label: "Nadir line / sub-satellite point", layer: "nadir", dash: true },

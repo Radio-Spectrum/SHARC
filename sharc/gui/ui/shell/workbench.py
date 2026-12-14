@@ -1037,6 +1037,9 @@ class WorkbenchMixin:
                 self.dock_link.move(self.doc_tabs.mapToGlobal(QPoint(70, 120)))
 
     def _set_legend_dock(self, visible):
+        tab = getattr(self, "tab_preview", None)
+        if visible and tab is not None and tab.godot_active():
+            visible = False                         # the CesiumJS legend never shows over the Godot view
         self._legend_auto = True
         try:
             self.dock_legend.setVisible(visible)

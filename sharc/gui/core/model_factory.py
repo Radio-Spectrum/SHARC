@@ -243,11 +243,22 @@ _cache: Dict[str, bytes] = {}
 _dynamic: Dict[str, bytes] = {}
 
 
-def register(name: str, data: bytes, limit: int = 64) -> None:
-    """Serve extra, scene-dependent models (e.g. antenna gain lobes) under /models/<name>.glb."""
-    if len(_dynamic) >= limit:
+def register(name: str, data: bytes, limit: int = 128) -> None:
+    """Serve extra, scene-dependent models (e.g. antenna gain lobes) under /models/<name>.glb.
+
+    The oldest registration is dropped past `limit`; registering a name again makes it the newest, so the models of
+    the scene on screen are never the ones dropped."""
+    _dynamic.pop(name, None)
+    while len(_dynamic) >= limit:
         _dynamic.pop(next(iter(_dynamic)))
     _dynamic[name] = data
+
+
+def has_uri(uri: str) -> bool:
+    """True when `/models/<name>.glb` can still be served (a built-in model or a registered one)."""
+    name = str(uri).rsplit("/", 1)[-1]
+    name = name[:-4] if name.endswith(".glb") else name
+    return name in _dynamic or name in MODELS
 
 
 def glb(name: str) -> bytes:

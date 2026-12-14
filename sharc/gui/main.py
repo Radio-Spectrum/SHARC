@@ -180,6 +180,8 @@ class App(WorkbenchMixin, QMainWindow):
         QTimer.singleShot(4000, self._check_updates_on_start)
         QTimer.singleShot(2500, self._offer_resume_interrupted)
         QTimer.singleShot(6000, self._offer_tour)
+        if not os.environ.get("SHARC_GUI_NO_RESTORE") and not os.environ.get("SHARC_GUI_NO_AUTOPREVIEW"):
+            QTimer.singleShot(1200, self._open_on_preview)
 
         self._ui_initialized = True
 
@@ -247,6 +249,40 @@ class App(WorkbenchMixin, QMainWindow):
     def _offer_tour(self):
         from ui.shell.tour import offer_tour_on_first_run
         offer_tour_on_first_run(self)
+
+    def show_hybrid_view(self):
+        """View > Hybrid 3D view: Godot 4 draws the preview's engine scene over the same Cesium ion tiles."""
+        import json
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QMessageBox
+        from core import godot_view
+        preview = getattr(self, "tab_preview", None)
+        bridge = getattr(getattr(preview, "_cesium_embed", None), "bridge", None)
+        raw = getattr(bridge, "last_scene", None)
+        try:
+            payload = json.loads(raw) if raw else None
+        except ValueError:
+            payload = None
+        if not payload:
+            QMessageBox.information(self, "Hybrid 3D view",
+                                    "Open the Preview first: the hybrid view shows the scene on the preview.")
+            return None
+        old = getattr(self, "_hybrid_view", None)
+        if old is not None:
+            try:
+                old.close()
+            except RuntimeError:                      # already deleted
+                pass
+        view = godot_view.make_view(bridge=bridge, run_js=getattr(preview, "_run_js", None))
+        view.setAttribute(Qt.WA_DeleteOnClose, True)
+        view.show()
+        problem = view.start(payload)
+        if problem:
+            view.close()
+            QMessageBox.information(self, "Hybrid 3D view", problem)
+            return None
+        self._hybrid_view = view
+        return view
 
     def show_bs_antenna_maps(self):
         """View > IMT base-station antenna maps: gain/directivity of the first sector, from the engine scene."""
@@ -383,6 +419,10 @@ class App(WorkbenchMixin, QMainWindow):
         act_bs_maps = QAction("IMT base-station antenna maps...", self)
         act_bs_maps.triggered.connect(self.show_bs_antenna_maps)
         m_view.addAction(act_bs_maps)
+        act_hybrid = QAction("Hybrid 3D view (Godot)...", self)
+        act_hybrid.setToolTip("The preview's engine scene drawn by Godot 4 over the same photorealistic Cesium ion tiles")
+        act_hybrid.triggered.connect(self.show_hybrid_view)
+        m_view.addAction(act_hybrid)
         m_view.addSeparator()
         self._populate_view_menu(m_view)
 
@@ -628,6 +668,33 @@ class App(WorkbenchMixin, QMainWindow):
         paths = [a for a in sys.argv[1:] if a.lower().endswith(".sharc") and os.path.isfile(a)]
         if paths and not os.environ.get("SHARC_GUI_NO_RESTORE"):
             self.open_project(paths[0])
+
+    def _open_on_preview(self):
+        """Start on the Topology Preview, with the Godot view when it is installed and an ion token is set (the same
+        view the Cinematic 3D button starts). Anything missing leaves the CesiumJS preview, without a dialog."""
+        try:
+            self._switch_page("preview", "Topology Preview")
+            self._refresh_preview()
+            from core import godot_view
+            if godot_view.preferred_engine() != "godot" or not godot_view.find_godot().exists() \
+                    or not godot_view.ion_token():
+                return
+        except Exception:  # noqa: BLE001 - a start-up convenience must never block the window
+            return
+        state = {"tries": 0}
+
+        def poll():
+            state["tries"] += 1
+            tab = getattr(self, "tab_preview", None)
+            embed = getattr(tab, "_cesium_embed", None)
+            if tab is None or embed is None or state["tries"] > 90:
+                return
+            if embed.bridge.last_scene:
+                tab.set_godot_mode(True, quiet=True)
+                return
+            QTimer.singleShot(1000, poll)
+
+        QTimer.singleShot(1000, poll)
 
     def _refresh_project_title(self):
         title = f"{self.projects.title()} \u2013 SHARC"

@@ -6,9 +6,9 @@ from typing import Any, Dict, Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
     QCheckBox, QLineEdit, QLabel, QGroupBox, QScrollArea, QTextEdit,
-    QDialog, QTabWidget
+    QDialog, QTabWidget, QStackedWidget, QMessageBox
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 
 try:
     from PySide6 import QtWebEngineWidgets  # noqa: F401
@@ -90,7 +90,9 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         if HAS_CESIUM:
             self._cesium_embed = CesiumSpikeWidget(
                 scene_provider=self._cesium_scene_provider, embedded=True)
-            main_layout.addWidget(self._cesium_embed)
+            self._view_stack = QStackedWidget(self)             # CesiumJS, or Godot 4 (cinematic) on the same scene
+            self._view_stack.addWidget(self._cesium_embed)
+            main_layout.addWidget(self._view_stack)
             self._cesium_embed.ready.connect(self._draw_preview)
             self._cesium_embed.center_picked.connect(self._on_center_picked)
             self._cesium_embed.bridge.resample_requested.connect(self._resample_sites)
@@ -123,6 +125,14 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         btn_refresh.setObjectName("ActionBtn")
         btn_refresh.clicked.connect(self._draw_preview)
         right_layout.addWidget(btn_refresh)
+
+        self.btn_godot = QPushButton("Cinematic 3D (Godot)")
+        self.btn_godot.setCheckable(True)
+        self.btn_godot.setEnabled(HAS_CESIUM)
+        self.btn_godot.setToolTip("Draw the same scene with Godot 4 over the photorealistic Cesium ion tiles: "
+                                  "atmosphere, sun shadows, light shafts. Mouse: orbit, pan, zoom; C = cinematic orbit.")
+        self.btn_godot.toggled.connect(self.set_godot_mode)
+        right_layout.addWidget(self.btn_godot)
 
         # --- 2. Display Options ---
         frm_vis = QGroupBox("Display Options")
@@ -580,6 +590,109 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         elev.valueChanged.connect(apply)
         return box
 
+    # -- Godot mode (core/godot_view.py): the stack shows the Godot view instead of CesiumJS
+    def godot_active(self) -> bool:
+        return getattr(self, "_godot_view", None) is not None
+
+    def set_godot_mode(self, on: bool, quiet: bool = False) -> str:
+        """Show the scene with Godot (on) or CesiumJS (off); return an error message, "" when fine."""
+        if self._cesium_embed is None:
+            return "CesiumJS is not available."
+        btn = getattr(self, "btn_godot", None)
+        if btn is not None and btn.isChecked() != bool(on):
+            btn.blockSignals(True)
+            btn.setChecked(bool(on))
+            btn.blockSignals(False)
+        self._stop_godot()
+        if not on:
+            return ""
+        problem = self._start_godot()
+        if problem:
+            if not quiet:
+                QMessageBox.information(self, "Cinematic 3D (Godot)", problem)
+            if btn is not None:
+                btn.blockSignals(True)
+                btn.setChecked(False)
+                btn.blockSignals(False)
+        return problem
+
+    def _start_godot(self) -> str:
+        import json
+        from core import godot_view
+        bridge = self._cesium_embed.bridge
+        try:
+            payload = json.loads(bridge.last_scene) if bridge.last_scene else None
+        except ValueError:
+            payload = None
+        if not payload:
+            return "Press Refresh Preview first: the Godot view draws the scene the preview built."
+        style = getattr(self, "heat_style", None)
+        payload = dict(payload)                    # the plots of the Plots dock go into the view too
+        payload["engine_result"] = getattr(getattr(self, "engine_maps", None), "result", None)
+        payload["threshold_db"] = style.threshold_db if style is not None and getattr(style, "threshold_on", False) else None
+        view = godot_view.make_view(bridge=bridge, run_js=self._run_js, parent=self, embedded=True)
+        problem = view.start(payload)
+        if problem:
+            view.shutdown()
+            view.deleteLater()
+            return problem
+        self._godot_view = view
+        self._view_stack.addWidget(view)
+        self._view_stack.setCurrentWidget(view)
+        QTimer.singleShot(2000, lambda: self._freeze_cesium(True))     # one engine at a time
+        panel = getattr(self, "scene_panel", None)
+        if panel is not None:
+            panel.set_godot(view, getattr(view, "_payload", None))      # its controls live in the View tab
+        self._hold_cesium_legend(True)
+        return ""
+
+    def _hold_cesium_legend(self, hold: bool) -> None:
+        """The floating Legend of the CesiumJS page stays closed while Godot draws."""
+        win = self.window()
+        dock = getattr(win, "dock_legend", None)
+        if dock is None:
+            return
+        if hold:
+            win._legends_hidden = True
+            dock.hide()
+        else:
+            win._legends_hidden = False
+
+    def _freeze_cesium(self, frozen: bool) -> None:
+        """Stop (or resume) the CesiumJS page: while Godot draws, the page keeps only the last scene it built."""
+        if frozen and not self.godot_active():
+            return
+        embed = self._cesium_embed
+        view = getattr(embed, "view", None) if embed is not None else None
+        if view is None:
+            return
+        try:
+            from PySide6.QtWebEngineCore import QWebEnginePage
+            state = QWebEnginePage.LifecycleState
+            view.page().setLifecycleState(state.Frozen if frozen else state.Active)
+        except Exception:  # noqa: BLE001 - an older Qt without lifecycle states keeps the page running
+            pass
+
+    def _stop_godot(self) -> None:
+        view = getattr(self, "_godot_view", None)
+        if view is None:
+            return
+        self._godot_view = None
+        self._freeze_cesium(False)
+        panel = getattr(self, "scene_panel", None)
+        if panel is not None:
+            panel.clear_godot()
+        self._hold_cesium_legend(False)
+        view.shutdown()
+        self._view_stack.removeWidget(view)
+        view.deleteLater()
+        self._view_stack.setCurrentWidget(self._cesium_embed)
+
+    def _restart_godot(self) -> None:
+        """The preview scene changed while Godot is showing: draw the new one."""
+        if self.godot_active():
+            self.set_godot_mode(True)
+
     def _run_js(self, code: str) -> None:
         view = getattr(self._cesium_embed, "view", None)
         if view is not None:
@@ -606,7 +719,11 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         if self._cesium_embed is not None:
             self._cesium_embed.show()
             try:
+                if self.godot_active():
+                    self._freeze_cesium(False)               # the page builds the scene: wake it for a moment
                 self._cesium_embed.request_scene("SCENARIO")
+                if self.godot_active():                      # last_scene is refreshed by the page: redraw in Godot
+                    QTimer.singleShot(2500, self._restart_godot)
                 if getattr(self, "engine_maps", None) is not None:
                     self.engine_maps.request(data)
                 self._schedule_site_check()

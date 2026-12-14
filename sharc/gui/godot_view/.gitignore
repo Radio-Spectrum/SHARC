@@ -1,0 +1,5 @@
+# Godot cache and the 3D Tiles for Godot binaries (copied from the plugin release by core/godot_view.py)
+.godot/
+addons/cesium_godot/
+bin/
+*.import

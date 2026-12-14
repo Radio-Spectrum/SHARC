@@ -48,6 +48,7 @@ class PyBridge(QObject):
     legends_visible_changed = Signal(bool)  # the toolbar / K key hid or showed the legends
     caps_changed = Signal(str)            # JSON: layers, analysis maps and tools the current scene offers
     resample_requested = Signal()         # "Resample" on the sites-on-water warning: draw the sites with the next seed
+    camera_changed = Signal(str)          # JSON camera pose (ECEF position, direction, up, right, vertical FOV)
 
     def __init__(self, scene_provider: Optional[Callable[[str], str]] = None, parent=None):
         super().__init__(parent)
@@ -108,6 +109,11 @@ class PyBridge(QObject):
     @Slot()
     def resample_sites(self) -> None:
         self.resample_requested.emit()
+
+    @Slot(str)
+    def set_camera(self, payload: str) -> None:
+        """The 3D view moved its camera (sent only while the hybrid view follows it, core/godot_view)."""
+        self.camera_changed.emit(payload)
 
     @Slot()
     def notify_ready(self) -> None:

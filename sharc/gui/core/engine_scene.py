@@ -17,7 +17,7 @@ import math
 import os
 import tempfile
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 import numpy as np
 import yaml
@@ -37,6 +37,17 @@ class EngineScene:
     system: Any = None          # StationManager do sistema vítima (antena real do motor)
     system_error: str = ""
     coordinate_system: Any = None
+    rng_state: Any = None       # RandomState after the UEs were drawn: the engine's select_ue continues from it
+
+
+def snapshot_seed(seed: int, snapshot_number: int = 1) -> int:
+    """Seed of snapshot `snapshot_number`, drawn as `sharc/model.py` draws it from the run seed."""
+    import random
+    gen = random.Random(int(seed))
+    value = 0
+    for _ in range(max(1, int(snapshot_number))):
+        value = gen.randint(1, 2**32 - 1)
+    return value
 
 
 _CACHE: Dict[str, EngineScene] = {}
@@ -86,12 +97,15 @@ def build_engine_scene(data: Dict[str, Any]) -> EngineScene:
                 # same as Simulation.select_database_subset for the first snapshot
                 database.select_subset(database.subset_for_snapshot(1))
             topology = TopologyFactory.createTopology(params, cs)
-            rng = np.random.RandomState(params.general.seed)
+            # Same draws, in the same order, as the first snapshot of a run (Simulation*.snapshot): the preview
+            # shows the base stations, victim and UEs of that snapshot, and select_ue can continue from here.
+            rng = np.random.RandomState(snapshot_seed(params.general.seed))
+            # Simulation.initialize() calls it first without a generator; static topologies (MACROCELL, SINGLE_BS,
+            # INDOOR with every building) are placed there and the snapshot call below changes nothing for them.
+            topology.calculate_coordinates()
             topology.calculate_coordinates(rng)
             bs = StationFactory.generate_imt_base_stations(
                 params.imt, params.imt.bs.antenna.array, topology, rng)
-            ue = StationFactory.generate_imt_ue(
-                params.imt, params.imt.ue.antenna.array, topology, rng)
     except SystemExit as exc:
         text = " ".join(err_buf.getvalue().split()) or f"engine exited ({exc.code})"
         raise EngineSceneError(text) from None
@@ -107,9 +121,18 @@ def build_engine_scene(data: Dict[str, Any]) -> EngineScene:
     except Exception as exc:  # noqa: BLE001 - the system may not be drawable; the IMT still is
         system_error = f"{type(exc).__name__}: {exc}"
 
+    try:
+        with contextlib.redirect_stderr(err_buf), contextlib.redirect_stdout(io.StringIO()):
+            ue = StationFactory.generate_imt_ue(params.imt, params.imt.ue.antenna.array, topology, rng)
+    except SystemExit as exc:
+        text = " ".join(err_buf.getvalue().split()) or f"engine exited ({exc.code})"
+        raise EngineSceneError(text) from None
+    except Exception as exc:  # noqa: BLE001
+        raise EngineSceneError(f"{type(exc).__name__}: {exc}") from exc
+
     scene = EngineScene(
         params=params, topology=topology, bs=bs, ue=ue, system=system, system_error=system_error,
-        coordinate_system=cs,
+        coordinate_system=cs, rng_state=rng.get_state(),
         reference={
             "lat_deg": float(cs.ref_lat) if hasattr(cs, "ref_lat") else float(topo_p.central_latitude or 0.0),
             "lon_deg": float(cs.ref_long) if hasattr(cs, "ref_long") else float(topo_p.central_longitude or 0.0),
@@ -186,6 +209,7 @@ def hex_sector_scene(topo_type: str, es: EngineScene) -> Dict[str, Any]:
         ],
         "source": "engine",
         "lobe": _bs_lobe(es),
+        "beams": _beams(es),
         "models": {"bs": _station_models(es, "bs")},
         "heat": _heatmaps(es),
         "links": _extra(es, "links"),
@@ -194,8 +218,8 @@ def hex_sector_scene(topo_type: str, es: EngineScene) -> Dict[str, Any]:
 
 
 def layers(es: EngineScene) -> Dict[str, Any]:
-    """Optional engine-derived layers (lobe, ground maps, UE links) for topologies with a local frame."""
-    return {"lobe": _bs_lobe(es), "heat": _heatmaps(es), "links": _extra(es, "links")}
+    """Optional engine-derived layers (lobe, snapshot beams, ground maps, UE links) for topologies with a local frame."""
+    return {"lobe": _bs_lobe(es), "beams": _beams(es), "heat": _heatmaps(es), "links": _extra(es, "links")}
 
 
 def _extra(es: EngineScene, name: str):
@@ -223,6 +247,22 @@ def _station_models(es: EngineScene, kind: str):
         return station_models.bs_models(es) if kind == "bs" else station_models.es_models(es)
     except Exception:  # noqa: BLE001 - decoration only
         return None
+
+
+def _beams(es: EngineScene):
+    """One beam per scheduled UE, from the engine's own select_ue (core/beam_lobes), or None."""
+    cached = getattr(es, "_beams", "unset")
+    if cached != "unset":
+        from core import model_factory
+        if not cached or all(model_factory.has_uri(b["lobe"]["uri"]) for b in cached["beams"] if b["lobe"]):
+            return cached                       # else a lobe GLB was dropped from the registry: build them again
+    try:
+        from core import beam_lobes
+        result = beam_lobes.snapshot_beams(es)
+    except Exception:  # noqa: BLE001 - decoration only
+        result = None
+    es._beams = result
+    return result
 
 
 def _bs_lobe(es: EngineScene):

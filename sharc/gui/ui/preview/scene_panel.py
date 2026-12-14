@@ -42,6 +42,7 @@ def _section(parent_lay: QVBoxLayout, title: str) -> SectionBody:
     sec = SectionBody(box, title)
     box.setLayout(sec.outer)
     parent_lay.addWidget(box)
+    sec.box = box
     return sec
 
 
@@ -60,6 +61,10 @@ class ScenePanel(QScrollArea):
         lay = QVBoxLayout(body)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+
+        self._lay = lay
+        self._godot_secs: list = []
+        self._godot_view = None
 
         # Analysis map
         self.sec_map = _section(lay, "Analysis map")
@@ -221,6 +226,9 @@ class ScenePanel(QScrollArea):
             self.sec_style.box.setVisible(bool(maps))
         finally:
             self._updating = False
+            if self._godot_view is not None:                 # Godot draws: only its own controls are shown
+                for name in self.CESIUM_SECTIONS:
+                    getattr(self, name).box.setVisible(False)
         self._update_map_info()
 
     def _update_map_info(self) -> None:
@@ -243,3 +251,97 @@ class ScenePanel(QScrollArea):
             lines.append("No analysis map for this scene.")
         self.map_info.setText("\n".join(lines))
         self.map_info.setVisible(bool(lines))
+
+
+    # ---------------------------------------------------------------- the Godot engine (one engine at a time)
+    CESIUM_SECTIONS = ("sec_map", "sec_style", "sec_layers", "sec_overlays", "sec_view", "sec_tools", "sec_foot")
+    FRESNEL_SCALES = (("True scale (x1)", 1.0), ("x4", 4.0), ("x25", 25.0))
+    BASEMAPS = (("Photorealistic 3D (Google)", "photo"), ("World terrain + OSM buildings", "osm"),
+                ("World terrain (Cesium)", "terrain"))
+    LAYERS = (("lyr_bs", "Base stations"), ("lyr_lobes", "Antenna gain lobes"), ("lyr_beams", "Beams"),
+              ("lyr_ues", "User equipment"), ("fresnel", "First Fresnel zones"))
+    PANELS = (("specs", "Simulation numbers"), ("contrib", "Interference by base station"), ("plots", "Engine plots"))
+
+    def set_godot(self, view, scene) -> None:
+        """Godot draws the 3D view: its controls replace the CesiumJS ones here (the controls never sit on the 3D scene)."""
+        self.clear_godot()
+        self._godot_view = view
+        for name in self.CESIUM_SECTIONS:
+            getattr(self, name).box.setVisible(False)
+        lay = self._lay
+
+        def send(cmd, **kw):
+            v = self._godot_view
+            if v is not None:
+                v.send_ui(cmd, **kw)
+
+        sec = _section(lay, "Layers")
+        for key, text in self.LAYERS:
+            cb = QCheckBox(text)
+            cb.setChecked(True)
+            cb.toggled.connect(lambda on, k=key: send("layer", key=k, on=bool(on)))
+            sec.add_row("", cb)
+        self._godot_secs.append(sec)
+
+        sec = _section(lay, "Ground map and base map")
+        heat = QComboBox()
+        heat.addItem("Off", -1)
+        for i, h in enumerate((scene or {}).get("heat") or []):
+            heat.addItem(f"{h['title']} [{h['unit']}]", i)
+        heat.currentIndexChanged.connect(lambda _i: send("heat", idx=int(heat.currentData())))
+        sec.add_row("Heat map", heat)
+        base = QComboBox()
+        for text, mode in self.BASEMAPS:
+            base.addItem(text, mode)
+        base.currentIndexChanged.connect(lambda _i: send("basemap", mode=str(base.currentData())))
+        sec.add_row("Base map", base)
+        fres = QComboBox()
+        for text, k in self.FRESNEL_SCALES:
+            fres.addItem(text, k)
+        fres.setToolTip("Drawn size of the first Fresnel zones; x1 is the physical size.")
+        fres.currentIndexChanged.connect(lambda _i: send("fresnel_scale", k=float(fres.currentData())))
+        sec.add_row("Fresnel zone size", fres)
+        self._godot_secs.append(sec)
+
+        sec = _section(lay, "On the 3D view")
+        for name, text in self.PANELS:
+            cb = QCheckBox(text)
+            cb.setChecked(False)
+            cb.toggled.connect(lambda on, n=name: send("panel", name=n, on=bool(on)))
+            sec.add_row("", cb)
+        cine = QCheckBox("Cinematic orbit")
+        cine.toggled.connect(lambda on: send("cine", on=bool(on)))
+        sec.add_row("", cine)
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(8, 4, 8, 4)
+        for text, cmd in (("Reset view", "reset"), ("Screenshot", "shot")):
+            b = QPushButton(text)
+            b.clicked.connect(lambda _=False, c=cmd: send(c))
+            h.addWidget(b)
+        sec.add_span(row)
+        self._godot_secs.append(sec)
+
+        specs = (scene or {}).get("specs") or []
+        if specs:
+            sec = _section(lay, "Simulation numbers")
+            html = []
+            for s in specs:
+                html.append(f"<b>{s['title']}</b><br>" + "<br>".join(f"{a}: {b}" for a, b in s["rows"]))
+            lab = QLabel("<br><br>".join(html))
+            lab.setWordWrap(True)
+            lab.setObjectName("HintLabel")
+            lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            sec.add_span(lab)
+            self._godot_secs.append(sec)
+
+    def clear_godot(self) -> None:
+        """Back to the CesiumJS controls."""
+        self._godot_view = None
+        for sec in self._godot_secs:
+            sec.box.setParent(None)
+            sec.box.deleteLater()
+        self._godot_secs = []
+        for name in self.CESIUM_SECTIONS:
+            getattr(self, name).box.setVisible(True)
+        self._apply_caps()

@@ -700,6 +700,11 @@ function publishLegend() {
   if (lobes.on && lobes.info) {
     items.push({ id: "lobe", title: "Antenna gain", unit: "dBi", vmin: lobes.info.floor_dbi, vmax: lobes.info.peak_dbi });
   }
+  if (lobes.on && lobes.beams && lobes.beams.victim) {
+    const b = lobes.beams, pad = b.vmax - b.vmin < 0.5 ? 1 : 0;
+    items.push({ id: "beams", title: `Beam gain toward the victim${b.channel ? ` (${b.channel})` : ""}`, unit: "dBi",
+                 vmin: b.vmin - pad, vmax: b.vmax + pad });
+  }
   if (interf.on && interf.data && interf.data.contrib) {
     items.push({ id: "interf", title: "BS contribution to the victim interference", unit: "dBm/MHz",
                  vmin: interf.data.cmin - ((interf.data.cmax - interf.data.cmin) < 0.5 ? 1 : 0),
@@ -728,9 +733,14 @@ function setLobes(on) {
   if (btn) btn.classList.toggle("on", lobes.on);
   publishLegend();
   if (lobes.on) {
-    setStatus(lobes.info
-      ? `Antenna gain lobe: peak ${lobes.info.peak_dbi} dBi, ${lobes.info.range_db} dB range (cold = side lobes, hot = main beam)`
-      : "No antenna gain lobe for this scene");
+    const b = lobes.beams;
+    setStatus(b
+      ? `Snapshot beams from the engine: ${b.n} beams (${b.k} per active BS, one per scheduled UE), ` +
+        `${b.lobes} gain lobes on one scale (most gain toward the victim first)` +
+        (b.victim ? `, beam colour = ${b.channel || "co-channel"} gain toward the victim, ${b.vmin.toFixed(1)} to ${b.vmax.toFixed(1)} dBi` : "")
+      : lobes.info
+        ? `Antenna gain lobe: peak ${lobes.info.peak_dbi} dBi, ${lobes.info.range_db} dB range (cold = side lobes, hot = main beam)`
+        : "No antenna gain lobe for this scene");
   }
   viewer.scene.requestRender();
 }
@@ -756,6 +766,64 @@ function setLobes(on) {
   const btn = document.getElementById("btnLobes");
   if (btn) btn.addEventListener("click", () => setLobes(!lobes.on));
 })();
+
+// ── Snapshot beams (core/beam_lobes.py): one beam per scheduled UE, created by the engine's own select_ue on the
+//    snapshot the preview shows. A lobe (engine pattern of that beam) for the beams that put the most gain toward the
+//    victim, an axis for every beam (dashed when the UE was outside the steering range and the beam was clipped) and
+//    the scheduled UEs, coloured by the beam gain toward the victim. All of it follows the Lobes button.
+function beamHtml(b) {
+  const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right">${v}</td></tr>`;
+  return `<table>${row("Base station", b.bs)}${row("UE", b.ue)}${row("Beam index", b.beam)}` +
+    row("Beam azimuth / elevation", `${b.beam_az_deg.toFixed(1)}° / ${b.beam_el_deg.toFixed(1)}°`) +
+    row("Distance to UE", `${(b.dist_m / 1000).toFixed(3)} km`) + row("Gain toward UE", `${b.g_ue_dbi.toFixed(2)} dBi`) +
+    (b.g_victim_co_dbi !== null && b.g_victim_co_dbi !== undefined
+      ? row("Gain toward victim, co-channel", `${b.g_victim_co_dbi.toFixed(2)} dBi`) +
+        row("Gain toward victim, adjacent channel", `${b.g_victim_adj_dbi.toFixed(2)} dBi`) : "") +
+    (b.lobe ? row("Peak gain of this beam", `${b.lobe.beam_peak_dbi.toFixed(1)} dBi`) : "") +
+    (b.clipped ? row("Steering", "clipped to the array range") : "") + `</table>`;
+}
+
+function addSnapshotBeams(toWorld, data, lobeScaleM) {
+  if (!data || !data.beams || !data.beams.length) return false;
+  const gv = data.beams.map((b) => b.g_victim_dbi).filter((v) => v !== null && v !== undefined);
+  const lo = gv.length ? Math.min(...gv) : 0, hi = gv.length ? Math.max(...gv) : 0;
+  let firstLobe = null;
+  for (const b of data.beams) {
+    const [bx, by, bz] = b.bs_xyz;
+    const az = Cesium.Math.toRadians(b.beam_az_deg), el = Cesium.Math.toRadians(b.beam_el_deg);
+    const L = b.dist_m;
+    const end = toWorld(bx + L * Math.cos(el) * Math.cos(az), by + L * Math.cos(el) * Math.sin(az), bz + L * Math.sin(el));
+    const t = gv.length && hi > lo ? (b.g_victim_dbi - lo) / (hi - lo) : 0.5;
+    const c = jetRGB(t);
+    const color = Cesium.Color.fromBytes(c[0], c[1], c[2], 230);
+    const name = `Beam: BS ${b.bs} to UE ${b.ue}`;
+    const axis = viewer.entities.add({
+      name, description: beamHtml(b),
+      polyline: { positions: [toWorld(bx, by, bz), end], width: 1.8,
+                  material: b.clipped ? new Cesium.PolylineDashMaterialProperty({ color, dashLength: 12 }) : color },
+    });
+    const ue = viewer.entities.add({
+      name: `Scheduled UE ${b.ue} (BS ${b.bs})`, description: beamHtml(b), position: toWorld(...b.ue_xyz),
+      point: { pixelSize: 9, color, outlineColor: Cesium.Color.WHITE.withAlpha(0.9), outlineWidth: 1.4 },
+    });
+    axis.show = ue.show = lobes.on;
+    lobes.ents.push(axis, ue);
+    if (b.lobe) {
+      const lobe = addModel(name + " (gain lobe)", b.lobe.uri, toWorld(bx, by, bz), -b.sector_az_deg, 0, { scale: lobeScaleM });
+      lobe.description = beamHtml(b);
+      lobe.show = lobes.on;
+      lobes.ents.push(lobe);
+      firstLobe = firstLobe || b.lobe;
+    }
+  }
+  if (firstLobe && data.lobe_peak_dbi !== null) {     // all beam lobes share one scale (core/beam_lobes)
+    lobes.info = { ...firstLobe, floor_dbi: data.lobe_floor_dbi, peak_dbi: data.lobe_peak_dbi,
+                   range_db: +(data.lobe_peak_dbi - data.lobe_floor_dbi).toFixed(1) };
+  }
+  lobes.beams = { n: data.n_beams, lobes: data.n_lobes, k: data.k, by: data.lobes_by, vmin: lo, vmax: hi,
+                  victim: gv.length > 0, channel: data.victim_channel || "" };
+  return true;
+}
 
 // ── Ground heat map (PSD / I/N / strongest-BS power, computed by core/heatmap.py from the engine scene)
 const heat = { mode: "", want: "", ent: null, data: null, sat: null, engine: null, engineWhy: "", touched: false };
@@ -1136,7 +1204,7 @@ function setPlay(on) {
 function renderHexSectorScene(scene) {
   renderHexSectorScene._sites = new Set();
   lobes.ents = [];
-  lobes.info = scene.lobe || null;
+  lobes.info = scene.lobe || null; lobes.beams = null;
   heat.data = scene.heat || null;
   heat.sat = null;
   heat.ent = null;                                  // the old entity went away with the scene
@@ -1242,7 +1310,7 @@ function renderHexSectorScene(scene) {
       bs.azimuth_deg, scene.downtilt_deg, arrowLenM, C.beam
     );
 
-    if (scene.lobe) {                                   // gain lobe: same heading convention as the tower model
+    if (scene.lobe && !(scene.beams && scene.beams.n_lobes)) {   // boresight lobe only without snapshot beams
       const lobe = addModel("Antenna gain lobe", scene.lobe.uri, worldPos, -bs.azimuth_deg, 0, { scale: arrowLenM * 0.9 });
       lobe.show = lobes.on;
       lobes.ents.push(lobe);
@@ -1266,6 +1334,7 @@ function renderHexSectorScene(scene) {
     ent.linkInfo = k; ent.linkOrig = k; ent.show = links.on;
     links.ents.push(ent);
   }
+  addSnapshotBeams(toWorld, scene.beams, arrowLenM * 0.9);
 
   if (heat.mode) setHeat(heat.mode);                 // keep the chosen map across redraws
   viewer.zoomTo(viewer.entities);
@@ -1279,7 +1348,7 @@ function renderHexSectorScene(scene) {
 // from it so a scene never inherits the previous scene's maps or links. Victim-system renderers must NOT call it:
 // in a composite scene they draw after the IMT network and would wipe its layers.
 function resetEngineLayers(scene) {
-  lobes.ents = []; lobes.info = scene.lobe || null;
+  lobes.ents = []; lobes.info = scene.lobe || null; lobes.beams = null;
   heat.data = scene.heat || null; heat.sat = null; heat.ent = null; setTimeout(autoHeat, 0);
   if (snap.timer) { clearInterval(snap.timer); snap.timer = null; const pb = document.getElementById("btnPlay"); if (pb) pb.classList.remove("on"); }
   links.ents = []; links.data = scene.links || null;
@@ -1337,7 +1406,7 @@ function renderIndoorScene(scene) {
       position: toWorld(bs.x, bs.y, bs.z),
       point: { pixelSize: 6, color: C.bs, outlineColor: C.bsOutline, outlineWidth: 1 },
     });
-    if (scene.lobe) {                                   // gain lobe of the access point, same pointing for all
+    if (scene.lobe && !(scene.beams && scene.beams.n_lobes)) {   // access-point lobe only without snapshot beams
       const lobe = addModel("Antenna gain lobe", scene.lobe.uri, toWorld(bs.x, bs.y, bs.z), 0, 0, { scale: lobeScale });
       lobe.show = lobes.on;
       lobes.ents.push(lobe);
@@ -1351,6 +1420,7 @@ function renderIndoorScene(scene) {
     });
   }
   addEnuLinks(toWorld);
+  addSnapshotBeams(toWorld, scene.beams, lobeScale);
   if (heat.mode) setHeat(heat.mode);                    // keep the chosen map across redraws
 
   viewer.zoomTo(viewer.entities);
@@ -2810,6 +2880,35 @@ function requestScene(topologyType) {
 
 document.getElementById("topoSelect").addEventListener("change", function (event) {
   requestScene(event.target.value);
+});
+
+// ══ Hybrid view (core/godot_view): the camera pose for the Godot window, sent only while it follows this view
+const cameraSync = { on: false, last: new Cesium.Matrix4() };
+
+function cameraPose() {
+  const c = viewer.camera, f = c.frustum;
+  const v = (p) => [p.x, p.y, p.z];
+  const fovy = f.fovy !== undefined ? f.fovy : f.fov;
+  return { o: v(c.positionWC), d: v(c.directionWC), u: v(c.upWC), r: v(c.rightWC),
+           fovy_deg: fovy !== undefined ? Cesium.Math.toDegrees(fovy) : undefined };
+}
+
+function setCameraSync(on) {
+  cameraSync.on = !!on;
+  if (cameraSync.on) {
+    Cesium.Matrix4.clone(Cesium.Matrix4.ZERO, cameraSync.last);   // the current pose goes out with the next frame
+    viewer.scene.requestRender();
+  }
+}
+window.setCameraSync = setCameraSync;
+window.cameraPose = cameraPose;
+
+viewer.scene.postRender.addEventListener(() => {
+  if (!cameraSync.on || !(window.pyBridge && window.pyBridge.set_camera)) return;
+  const m = viewer.camera.viewMatrix;
+  if (Cesium.Matrix4.equalsEpsilon(m, cameraSync.last, 1e-9)) return;
+  Cesium.Matrix4.clone(m, cameraSync.last);
+  window.pyBridge.set_camera(JSON.stringify(cameraPose()));
 });
 
 viewer.scene.requestRender();

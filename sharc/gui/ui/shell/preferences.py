@@ -163,6 +163,19 @@ class PreferencesDialog(QDialog):
                           ("terr_check_water", "Warn if a base station is on water")):
             gl.addWidget(self._bind_check(key, text))
         lay.addWidget(g)
+        eng = QGroupBox("3D renderer")
+        el = QFormLayout(eng)
+        cb = QComboBox()
+        cb.addItems(["Hybrid (Godot 4 with Cesium tiles)", "CesiumJS"])
+        from core import godot_view
+        cb.setCurrentIndex(0 if godot_view.preferred_engine() == "godot" else 1)
+        cb.currentIndexChanged.connect(
+            lambda i: settings().setValue("preview/engine", "godot" if i == 0 else "cesium"))
+        el.addRow("Preview engine", cb)
+        note = QLabel("Only the chosen engine runs. A change takes effect the next time the Preview opens.")
+        note.setWordWrap(True)
+        el.addRow(note)
+        lay.addWidget(eng)
         d = QGroupBox("Detail and performance")
         form = QFormLayout(d)
         T = terrain_mod

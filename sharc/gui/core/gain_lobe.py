@@ -73,7 +73,10 @@ def sample_bs_gain(es, local_frame: bool = False, steer: Tuple[float, float] = (
 
 def lobe_range(data: Dict[str, Any]) -> Tuple[float, float]:
     """(floor [dBi], dynamic range [dB]): up to RANGE_DB below the peak, but never below the engine's own gain floor
-    (the engine clamps the array gain at `minimum_array_gain`, which would otherwise draw a ball of constant radius)."""
+    (the engine clamps the array gain at `minimum_array_gain`, which would otherwise draw a ball of constant radius).
+    `data["range"]`, when present, is a scale shared by several lobes (core/beam_lobes) and wins."""
+    if data.get("range"):
+        return data["range"]
     peak = data["peak"]
     lo = max(peak - RANGE_DB, float(np.nanmin(data["gain"])))
     return lo, max(peak - lo, 6.0)
@@ -97,8 +100,9 @@ def _smooth_normals(pts: np.ndarray) -> np.ndarray:
     tris = np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
     fn = np.cross(flat[tris[:, 1]] - flat[tris[:, 0]], flat[tris[:, 2]] - flat[tris[:, 0]])
     normals = np.zeros_like(flat)
-    for col in range(3):
-        np.add.at(normals, tris[:, col], fn)
+    for col in range(3):                                         # bincount: same sums as np.add.at, much faster
+        for ax in range(3):
+            normals[:, ax] += np.bincount(tris[:, col], weights=fn[:, ax], minlength=len(flat))
     nm = normals.reshape(n_e, n_p, 3)
     seam = nm[:, 0] + nm[:, -1]                                  # first and last column are the same meridian
     nm[:, 0] = nm[:, -1] = seam
@@ -128,7 +132,8 @@ def build_lobe_model(data: Dict[str, Any]) -> model_factory.Model:
 
 def _register(data: Dict[str, Any], prefix: str) -> Dict[str, Any]:
     """Build and register the GLB for sampled gain `data`; returns the description the 3D view needs."""
-    key = hashlib.sha1(np.round(data["gain"], 2).tobytes() + str(data["peak"]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(np.round(data["gain"], 2).tobytes() + str(data["peak"]).encode()
+                       + str(lobe_range(data)).encode()).hexdigest()[:12]
     name = f"{prefix}_{key}"
     model_factory.register(name, model_factory.to_glb(build_lobe_model(data)))
     lo, span = lobe_range(data)

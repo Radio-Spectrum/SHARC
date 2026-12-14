@@ -153,3 +153,17 @@ def test_gui_downtilt_reaches_the_engine_and_changes_the_ground_map(win):
         assert np.allclose(es.bs.geom.pointn_elev_global, -float(tilt))
         values[tilt] = np.array(heatmap.compute(es)["maps"]["power"]["values"])
     assert not np.allclose(values["0"], values["10"])          # a tilted beam lights the ground differently
+
+
+def test_real_imt_channel_model_changes_the_ground_heat_map(win):
+    from core import engine_scene as eng
+    _scene(win)
+    yaml_fspl = win.tab_preview._current_yaml()
+    yaml_fspl["imt"]["channel_model"] = "FSPL"
+    yaml_abg = json.loads(json.dumps(yaml_fspl))
+    yaml_abg["imt"]["channel_model"] = "ABG"
+    h_fspl = heatmap.compute(eng.build_engine_scene(yaml_fspl), n=32)
+    h_abg = heatmap.compute(eng.build_engine_scene(yaml_abg), n=32)
+    assert h_fspl["channel_model"] == "FSPL"
+    assert h_abg["channel_model"] == "ABG"
+    assert not np.allclose(h_fspl["maps"]["power"]["values"], h_abg["maps"]["power"]["values"])

@@ -215,3 +215,177 @@ def test_heat_layers_write_a_png_per_quantity(tmp_path):
     assert layers[0]["key"] == "psd" and Path(layers[0]["png"]).exists()
     assert abs(layers[0]["half_m"] - 0.01 * godot_view.M_PER_DEG) < 1e-6
     assert godot_view.heat_layers(None, tmp_path) == []
+
+
+@pytest.mark.parametrize("lat, lon, alt", [(-15.79, -47.88, 1050.0), (0.0, 0.0, 0.0), (59.9, 10.7, 35786000.0)])
+def test_ecef_to_geodetic_inverts_geodetic_to_ecef(lat, lon, alt):
+    from core.godot_view import ecef_to_geodetic, geodetic_to_ecef
+    x, y, z = geodetic_to_ecef(lat, lon, alt)
+    la, lo, al = ecef_to_geodetic(float(x), float(y), float(z))
+    assert math.isclose(la, lat, abs_tol=1e-6)
+    assert math.isclose(lo, lon, abs_tol=1e-6)
+    assert math.isclose(al, alt, abs_tol=2e-2)
+
+
+def test_heat_style_isolines_bands_and_protection_contour(tmp_path):
+    import matplotlib.image as mpimg
+    from core import godot_view
+    from core.heat_style import HeatStyle
+
+    n = 16
+    vals = np.linspace(-20.0, 10.0, n * n).tolist()
+    eng = {"n": n, "south": -0.02, "north": 0.02, "west": -0.02, "east": 0.02,
+           "maps": {"engine_inr": {"values": vals, "vmin": -20.0, "vmax": 10.0, "unit": "dB",
+                                   "title": "Victim I/N (engine, one snapshot)"}}}
+    l_default = godot_view.heat_layers(eng, tmp_path / "a", style=HeatStyle(threshold_on=True, threshold_db=-6.0))[0]
+    l_banded = godot_view.heat_layers(eng, tmp_path / "b",
+                                      style=HeatStyle(palette="viridis", bands=4, reverse=True, threshold_on=False))[0]
+    img_a = mpimg.imread(l_default["png"])
+    img_b = mpimg.imread(l_banded["png"])
+    assert img_a.shape == img_b.shape and not np.allclose(img_a, img_b)
+    assert len(l_banded["stops"]) == 4
+
+
+def test_composite_earth_station_victim_cones_and_engine_inr(win, tmp_path):
+    from core import godot_view
+    _ses_yaml(win)
+    raw = json.loads(win.tab_preview._cesium_scene_provider("SCENARIO"))
+    n = 8
+    raw["engine_result"] = {
+        "n": n, "west": -47.90, "east": -47.86, "south": -15.81, "north": -15.77,
+        "maps": {"engine_inr": {"values": np.linspace(-12.0, 18.0, n * n).tolist(),
+                                "vmin": -12.0, "vmax": 18.0, "unit": "dB", "title": "Victim I/N"}},
+        "victim": {"inr_db": 12.4, "inr_map_db": 12.3},
+        "model": {"channel": "FSPL", "link": "DOWNLINK", "system": "SINGLE_EARTH_STATION", "victim_antenna": "OMNI"},
+        "plots": {"contrib": [{"bs": i, "i_dbm": -80.0 - i, "dist_km": 1.2} for i in range(5)]},
+    }
+    raw["site_warning"] = {"message": "1 site on water", "sites": [{"lat": -15.79, "lon": -47.88, "index": 0}]}
+    raw["contour"] = {
+        "station": {"name": "RAS", "lat": -15.79, "lon": -47.88},
+        "curves": [{"label": "0 deg", "color": "#00e5ff",
+                    "points": [[-47.89, -15.79], [-47.88, -15.78], [-47.87, -15.79], [-47.89, -15.79]]}],
+        "ray_ends": [[-47.90, -15.79], [-47.86, -15.79], [-47.90, -15.79]],
+        "violated": [{"lat": -15.785, "lon": -47.875, "color": "#ff5252", "off_axis_deg": 0}],
+    }
+    scene = godot_view.godot_scene(raw, tmp_path)
+    assert scene["default_heat"] == 0 and scene["heat"][0]["key"] == "engine_inr"
+    assert len(scene["cones"]) == len(raw["imt"]["base_stations"])
+    assert any(s["kind"] == "earth_station" for s in scene["systems"])
+    es_sys = next(s for s in scene["systems"] if s["kind"] == "earth_station")
+    assert any("VICTIM" in lb["text"] for lb in es_sys["labels"])
+    assert scene["interf"] and len(scene["interf"]["paths"]) > 0
+    assert scene["snapshots"] and len(scene["snapshots"]["frames"]) > 0
+    assert len(scene["water"]) == 1 and scene["contour"]["curves"]
+
+
+def test_all_other_topologies_build_in_godot_scene(tmp_path):
+    from core import godot_view
+
+    ref = {"lat_deg": -15.79, "lon_deg": -47.88, "alt_m": 1000.0}
+    # 1. Space station with footprint rings
+    sss = {
+        "topology_type": "SINGLE_SPACE_STATION",
+        "satellite": {"lat_deg": -15.0, "lon_deg": -47.5, "alt_m": 600_000.0},
+        "earth_station": {"lat_deg": -15.79, "lon_deg": -47.88, "alt_m": 1000.0},
+        "footprint": {
+            "pointing": {"target_lat_deg": -15.79, "target_lon_deg": -47.88},
+            "rings": {"-3": [{"lat_deg": -15.9, "lon_deg": -47.9}, {"lat_deg": -15.7, "lon_deg": -47.9},
+                             {"lat_deg": -15.8, "lon_deg": -47.7}]},
+            "n": 4, "west": -48.5, "east": -47.0, "south": -16.5, "north": -15.0,
+            "maps": {"sat_gain": {"values": [20.0] * 16, "vmin": 0.0, "vmax": 30.0, "unit": "dBi", "title": "Sat gain"}},
+        },
+        "show_heat": "sat_gain",
+        "borders": [{"lat_deg": [-16.0, -15.5], "lon_deg": [-48.0, -47.5], "selected": True}],
+    }
+    sc_sat = godot_view.godot_scene(sss, tmp_path / "sat")
+    assert sc_sat["systems"][0]["kind"] == "space_station" and sc_sat["systems"][0]["shells"]
+    assert sc_sat["default_heat"] == 0 and sc_sat["borders"]
+
+    # 2. Constellation (MSS_DC)
+    mss_dc = {
+        "topology_type": "MSS_DC", "reference": ref,
+        "constellation": {
+            "beam_radius_m": 20_000.0,
+            "satellites": [{"lat_deg": -15.5, "lon_deg": -47.8, "alt_m": 550_000.0, "beams": 7}],
+            "beams": [{"sat": 0, "lat_deg": -15.79, "lon_deg": -47.88}],
+            "ues": [{"lat_deg": -15.80, "lon_deg": -47.87}],
+            "links": [{"sat": 0, "ue_lat_deg": -15.80, "ue_lon_deg": -47.87, "dist_km": 555, "elev_deg": 78}],
+        },
+    }
+    sc_dc = godot_view.godot_scene(mss_dc, tmp_path / "dc")
+    assert len(sc_dc["constellations"]) == 1 and len(sc_dc["constellations"][0]["beams"]) == 1
+
+    # 3. Indoor
+    indoor = {
+        "topology_type": "INDOOR", "reference": ref,
+        "buildings": [{"x0": 0.0, "y0": 0.0, "width": 120.0, "depth": 50.0, "floor_height": 3.0, "num_floors": 3}],
+        "base_stations": [{"x": 30.0, "y": 25.0, "z": 3.0}],
+        "ue_positions": [{"x": 20.0, "y": 15.0, "z": 1.5}],
+    }
+    sc_in = godot_view.godot_scene(indoor, tmp_path / "in")
+    assert len(sc_in["buildings"]) == 1 and len(sc_in["indoor_bs"]) == 1
+
+    # 4. NTN
+    ntn = {
+        "topology_type": "NTN", "reference": ref, "hex_radius_m": 15_000.0,
+        "anchor_points": [{"x": 0.0, "y": 0.0}, {"x": 25_000.0, "y": 0.0}],
+        "satellite": {"x": 10_000.0, "y": -50_000.0, "z": 600_000.0},
+        "elevation_deg": 65.0, "slant_range_m": 602_000.0,
+        "ue_positions": [{"x": 1000.0, "y": 500.0}],
+    }
+    sc_ntn = godot_view.godot_scene(ntn, tmp_path / "ntn")
+    assert sc_ntn["ntn"] and len(sc_ntn["ntn"]["anchors"]) == 2 and sc_ntn["ground"]["hex"]
+
+    # 5. MSS_D2D devices
+    d2d = {"topology_type": "MSS_D2D", "reference": ref, "ue_height_m": 1.5,
+           "devices": [{"x": -50.0, "y": 0.0}, {"x": 50.0, "y": 0.0}]}
+    sc_d2d = godot_view.godot_scene(d2d, tmp_path / "d2d")
+    assert len(sc_d2d["d2d"]["devices"]) == 2
+
+    # 6. Macro_countries
+    country = {
+        "topology_type": "Macro_countries",
+        "bs_centroid": {"lat_deg": -15.79, "lon_deg": -47.88},
+        "country": {
+            "cell_radius_m": 2000.0,
+            "sites": [{"lat_deg": -15.79, "lon_deg": -47.88, "height_m": 30.0, "azimuth_deg": 60.0, "downtilt_deg": 6.0}],
+            "ues": [{"lat_deg": -15.795, "lon_deg": -47.885}],
+            "links": [{"ue": 0, "bs": 0, "ue_lla": [-15.795, -47.885, 1.5], "bs_lla": [-15.79, -47.88, 30.0],
+                       "dist_m": 780.0, "fspl_db": 101.2, "g_tx_dbi": 15.0, "g_rx_dbi": 0.0,
+                       "rx_power_dbm": -45.0, "snr_db": 22.0}],
+        },
+    }
+    sc_c = godot_view.godot_scene(country, tmp_path / "country")
+    assert sc_c["country"] and len(sc_c["country"]["sites"]) == 1 and len(sc_c["links"]) == 1
+
+
+def test_scene_panel_godot_mode_exposes_capability_controls(win, tmp_path):
+    from core import godot_view
+
+    class DummyView:
+        def __init__(self):
+            self.cmds = []
+
+        def send_ui(self, cmd, **kw):
+            self.cmds.append((cmd, kw))
+
+    _ses_yaml(win)
+    raw = json.loads(win.tab_preview._cesium_scene_provider("SCENARIO"))
+    raw["engine_result"] = {
+        "n": 4, "west": -47.90, "east": -47.86, "south": -15.81, "north": -15.77,
+        "maps": {"engine_inr": {"values": [5.0] * 16, "vmin": 0.0, "vmax": 10.0, "unit": "dB", "title": "Victim I/N"}},
+        "victim": {"inr_db": 5.0, "inr_map_db": 5.0},
+        "model": {"channel": "FSPL", "link": "DOWNLINK", "system": "SINGLE_EARTH_STATION", "victim_antenna": "OMNI"},
+    }
+    scene = godot_view.godot_scene(raw, tmp_path)
+    panel = win.tab_preview.scene_panel
+    dummy = DummyView()
+    panel.set_godot(dummy, scene)
+    assert panel._godot_heat_combo is not None
+    assert "Victim I/N" in panel._godot_heat_combo.currentText()
+    assert not panel.sec_style.box.isHidden()
+    assert {"place", "street", "play"}.issubset(set(panel._godot_tool_checks))
+    panel.sync_godot_tool_state("street", True)
+    assert panel._godot_tool_checks["street"].isChecked()
+    panel.clear_godot()
+    assert panel._godot_view is None

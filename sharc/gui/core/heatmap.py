@@ -41,10 +41,70 @@ def _interp(data: Dict[str, Any]):
                                    fill_value=float(np.nanmin(data["gain"])))
 
 
-def levels(es, data: Dict[str, Any], px: np.ndarray, py: np.ndarray, rx_z: float):
+def _channel_loss(es, px: np.ndarray, py: np.ndarray, rx_z: float, gain: np.ndarray,
+                  fspl: np.ndarray) -> tuple[np.ndarray, str]:
+    """Path loss [dB] from the engine's configured IMT propagation model (`params.imt.channel_model`),
+    falling back to free-space loss only when the chosen channel cannot evaluate a ground probe grid."""
+    p = es.params.imt
+    cm = str(getattr(p, "channel_model", "FSPL") or "FSPL").strip()
+    if cm.upper() == "FSPL":
+        return fspl, "FSPL"
+    try:
+        from sharc.propagation.propagation_factory import PropagationFactory
+        from sharc.propagation.propagation_path import PropagationPath
+        from sharc.station_manager import StationManager
+        from sharc.support.enumerations import StationType
+
+        n_pts = int(len(px))
+        probe = StationManager(n_pts)
+        probe.station_type = StationType.IMT_UE
+        probe.active = np.ones(n_pts, dtype=bool)
+        probe.is_space_station = False
+        is_ind = cm.upper() == "INDOOR" or str(getattr(p.topology, "type", "")).upper() == "INDOOR"
+        probe.indoor = np.full(n_pts, is_ind, dtype=bool)
+        probe.height = np.full(n_pts, float(rx_z), dtype=float)
+        probe.geom.set_global_coords(
+            x=np.asarray(px, float), y=np.asarray(py, float),
+            z=np.full(n_pts, float(rx_z), dtype=float),
+            azim=np.zeros(n_pts, dtype=float), elev=np.zeros(n_pts, dtype=float),
+        )
+        raw_seed = getattr(es.params.general, "seed", 42)
+        seed = int(raw_seed) if str(raw_seed).lstrip("-").isdigit() else 42
+        prop = PropagationFactory.create_propagation(cm, es.params, p, np.random.RandomState(seed))
+        paths = PropagationPath.create_default(probe, es.bs)
+        g_ue = np.zeros((n_pts, es.bs.num_stations), dtype=float)
+        mc_w = getattr(getattr(p.topology, "macrocell", None), "wrap_around", False)
+        hs_w = getattr(getattr(p.topology, "hotspot", None), "wrap_around", False)
+        try:
+            if getattr(p.topology, "macrocell", None) is not None:
+                p.topology.macrocell.wrap_around = False
+            if getattr(p.topology, "hotspot", None) is not None:
+                p.topology.hotspot.wrap_around = False
+            raw = paths.get_path_loss(prop, es.params, float(p.frequency), sta_a_gains=g_ue, sta_b_gains=gain.T)
+        finally:
+            if getattr(p.topology, "macrocell", None) is not None:
+                p.topology.macrocell.wrap_around = mc_w
+            if getattr(p.topology, "hotspot", None) is not None:
+                p.topology.hotspot.wrap_around = hs_w
+        if isinstance(raw, tuple):
+            raw = raw[0]
+        loss = np.asarray(raw, dtype=float)
+        if loss.shape == (es.bs.num_stations, n_pts) and loss.shape != fspl.shape:
+            loss = loss.T
+        if loss.shape == fspl.shape and np.isfinite(loss).any():
+            return np.where(np.isfinite(loss), loss, fspl), cm
+    except Exception:                                        # noqa: BLE001 - space-only channel on ground grid -> FSPL
+        pass
+    return fspl, "FSPL"
+
+
+def levels(es, data: Dict[str, Any], px: np.ndarray, py: np.ndarray, rx_z: float,
+           use_channel: bool = False):
     """Nominal downlink at receivers (px, py, rx_z): per-base-station arrays of shape (n_points, n_bs).
 
-    Returns (psd_dbm_mhz, power_dbm, gain_dbi, fspl_db, dist_m)."""
+    When `use_channel=True`, path loss comes from the engine's configured IMT propagation model
+    (`params.imt.channel_model`); otherwise free-space path loss is returned for link-budget reference.
+    Returns (psd_dbm_mhz, power_dbm, gain_dbi, loss_db, dist_m)."""
     geom = es.bs.geom
     bx, by, bz = np.asarray(geom.x_global, float), np.asarray(geom.y_global, float), np.asarray(geom.z_global, float)
     az = np.asarray(geom.pointn_azim_global, float)
@@ -61,7 +121,8 @@ def levels(es, data: Dict[str, Any], px: np.ndarray, py: np.ndarray, rx_z: float
     elev = np.degrees(np.arctan2(dz, np.maximum(hd, 1e-3)))
     gain = interp(np.stack([elev.ravel(), dphi.ravel()], axis=-1)).reshape(dist.shape)
     fspl = 32.44 + 20.0 * np.log10(dist / 1000.0) + 20.0 * math.log10(f_mhz)
-    return eirp_psd + gain - fspl, eirp_total + gain - fspl, gain, fspl, dist
+    loss, _ = _channel_loss(es, np.asarray(px, float), np.asarray(py, float), rx_z, gain, fspl) if use_channel else (fspl, "FSPL")
+    return eirp_psd + gain - loss, eirp_total + gain - loss, gain, loss, dist
 
 
 def compute(es, n: int = GRID_N) -> Optional[Dict[str, Any]]:
@@ -83,7 +144,13 @@ def compute(es, n: int = GRID_N) -> Optional[Dict[str, Any]]:
         xs = np.linspace(-reach, reach, n)
         ys = np.linspace(-reach, reach, n)
         X, Y = np.meshgrid(xs, ys)                                          # row 0 = south
-        psd_m, power_m, *_ = levels(es, data, X.ravel(), Y.ravel(), rx_z)
+        px_f, py_f = X.ravel(), Y.ravel()
+        _, _, gain_m, fspl_m, _ = levels(es, data, px_f, py_f, rx_z, use_channel=False)
+        loss_m, used_cm = _channel_loss(es, px_f, py_f, rx_z, gain_m, fspl_m)
+        eirp_total = float(p.bs.conducted_power) - float(p.bs.ohmic_loss)
+        eirp_psd = eirp_total - 10.0 * math.log10(bw_mhz)
+        psd_m = eirp_psd + gain_m - loss_m
+        power_m = eirp_total + gain_m - loss_m
         agg_lin = (10.0 ** (psd_m / 10.0)).sum(axis=1).reshape(X.shape)
         best = power_m.max(axis=1).reshape(X.shape)
         agg_psd = 10.0 * np.log10(np.maximum(agg_lin, 1e-30))
@@ -101,7 +168,10 @@ def compute(es, n: int = GRID_N) -> Optional[Dict[str, Any]]:
             maps[name] = {"values": np.round(g, 1).ravel().tolist(), "vmin": round(float(lo), 1),
                           "vmax": round(float(max(hi, lo + 1.0)), 1), "unit": unit, "title": title}
         result = {"n": n, "west": lon0 - dlon, "east": lon0 + dlon, "south": lat0 - dlat, "north": lat0 + dlat,
-                  "freq_mhz": f_mhz, "bandwidth_mhz": bw_mhz, "maps": maps,
+                  "freq_mhz": f_mhz, "bandwidth_mhz": bw_mhz, "channel_model": used_cm,
+                  "model": {"channel": used_cm, "link": str(getattr(es.params.general, "imt_link", "DOWNLINK")),
+                            "victim_antenna": "isotropic UE probe"},
+                  "maps": maps,
                   "bs_km": [[round(float(x) / 1000.0, 3), round(float(y) / 1000.0, 3)] for x, y in zip(gx, gy)]}
     except Exception:                                        # noqa: BLE001 - a map must never break the preview
         result = None

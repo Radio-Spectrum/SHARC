@@ -260,6 +260,7 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         self.controls_panel = self.scene_panel
         self.engine_maps = EngineMapRunner(self._run_js, self)
         self.engine_maps.state_changed.connect(self.scene_panel.set_engine_state)
+        self.engine_maps.result_ready.connect(self._on_engine_map_ready)
         if self._cesium_embed is not None:
             self._cesium_embed.bridge.caps_changed.connect(self.scene_panel.set_caps)
 
@@ -418,8 +419,29 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
 
     def _apply_site_warning(self, payload):
         import json
-        if self._cesium_embed is not None:
+        self._last_site_warning = payload
+        if self._cesium_embed is not None and not self.godot_active():
             self._cesium_embed.view.page().runJavaScript(f"setSiteWarning({json.dumps(payload)});")
+        if self.godot_active():
+            self._godot_view.update_site_warning(payload)
+
+    def set_contour(self, data: Optional[Dict[str, Any]], fly: bool = True) -> bool:
+        """Draw a protection contour on whichever 3D engine is active (and remember it across switches)."""
+        import json
+        self._last_contour = data
+        ok = False
+        if self._cesium_embed is not None and not self.godot_active():
+            self._cesium_embed.view.page().runJavaScript(
+                f"setContour({json.dumps(data)}, {'true' if fly else 'false'});" if data else "clearContour();"
+            )
+            ok = True
+        if self.godot_active():
+            self._godot_view.update_contour(data, fly=fly)
+            ok = True
+        return ok
+
+    def clear_contour(self) -> None:
+        self.set_contour(None, fly=False)
 
     # ------------------------------------------------------------ heat-map style
     def _build_heat_style_group(self) -> QGroupBox:
@@ -616,22 +638,65 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
                 btn.blockSignals(False)
         return problem
 
+    def _augment_godot_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        style = getattr(self, "heat_style", None)
+        out = dict(payload)
+        out["engine_result"] = getattr(getattr(self, "engine_maps", None), "result", None)
+        out["threshold_db"] = (
+            style.threshold_db if style is not None and getattr(style, "threshold_on", False) else None
+        )
+        out["site_warning"] = getattr(self, "_last_site_warning", None)
+        out["contour"] = getattr(self, "_last_contour", None)
+        if self.app.show_borders.get() and not out.get("borders"):
+            try:
+                out["borders"] = self._borders_dict()
+            except Exception:  # noqa: BLE001
+                pass
+        return out
+
+    def _on_godot_event(self, msg: Dict[str, Any]) -> None:
+        if msg.get("type") == "tool_state":
+            panel = getattr(self, "scene_panel", None)
+            if panel is not None:
+                panel.sync_godot_tool_state(str(msg.get("key", "")), bool(msg.get("on", False)))
+
+    def _on_engine_map_ready(self, _result: Dict[str, Any]) -> None:
+        if self.godot_active():
+            self._push_godot_maps()
+
+    def _push_godot_maps(self) -> None:
+        view = getattr(self, "_godot_view", None)
+        if view is None:
+            return
+        style = getattr(self, "heat_style", None)
+        thr = style.threshold_db if style is not None and getattr(style, "threshold_on", False) else None
+        res = getattr(getattr(self, "engine_maps", None), "result", None)
+        updated = view.update_maps(res, style=style, threshold_db=thr)
+        panel = getattr(self, "scene_panel", None)
+        if panel is not None and updated is not None:
+            panel.update_godot_maps(updated)
+
     def _start_godot(self) -> str:
         import json
         from core import godot_view
         bridge = self._cesium_embed.bridge
+        raw = bridge.last_scene
+        if not raw:
+            raw = self._cesium_scene_provider("SCENARIO")
+            bridge.last_scene = raw
         try:
-            payload = json.loads(bridge.last_scene) if bridge.last_scene else None
+            payload = json.loads(raw) if raw else None
         except ValueError:
             payload = None
         if not payload:
             return "Press Refresh Preview first: the Godot view draws the scene the preview built."
         style = getattr(self, "heat_style", None)
-        payload = dict(payload)                    # the plots of the Plots dock go into the view too
-        payload["engine_result"] = getattr(getattr(self, "engine_maps", None), "result", None)
-        payload["threshold_db"] = style.threshold_db if style is not None and getattr(style, "threshold_on", False) else None
-        view = godot_view.make_view(bridge=bridge, run_js=self._run_js, parent=self, embedded=True)
-        problem = view.start(payload)
+        payload = self._augment_godot_payload(payload)
+        view = godot_view.make_view(
+            bridge=bridge, run_js=self._run_js, parent=self, embedded=True,
+            on_center_picked=self._on_center_picked, on_event=self._on_godot_event,
+        )
+        problem = view.start(payload, style=style)
         if problem:
             view.shutdown()
             view.deleteLater()
@@ -639,12 +704,22 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         self._godot_view = view
         self._view_stack.addWidget(view)
         self._view_stack.setCurrentWidget(view)
-        QTimer.singleShot(2000, lambda: self._freeze_cesium(True))     # one engine at a time
+        QTimer.singleShot(1200, lambda: self._freeze_cesium(True))     # one engine at a time
         panel = getattr(self, "scene_panel", None)
         if panel is not None:
-            panel.set_godot(view, getattr(view, "_payload", None))      # its controls live in the View tab
+            panel.set_godot(view, getattr(view, "_payload", None))
         self._hold_cesium_legend(True)
         return ""
+
+    def _dock_plots_visible(self, visible: bool) -> None:
+        dock = getattr(self.window(), "dock_plots", None)
+        if dock is None:
+            return
+        if not visible:
+            self._plots_dock_was_open = dock.isVisible()
+            dock.hide()
+        elif getattr(self, "_plots_dock_was_open", True):
+            dock.show()
 
     def _hold_cesium_legend(self, hold: bool) -> None:
         """The floating Legend of the CesiumJS page stays closed while Godot draws."""
@@ -687,23 +762,46 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         self._view_stack.removeWidget(view)
         view.deleteLater()
         self._view_stack.setCurrentWidget(self._cesium_embed)
+        if self._cesium_embed is not None:
+            self._cesium_embed.request_scene("SCENARIO")
 
-    def _restart_godot(self) -> None:
-        """The preview scene changed while Godot is showing: draw the new one."""
-        if self.godot_active():
-            self.set_godot_mode(True)
+    def _reload_godot_live(self) -> None:
+        """Rebuild the scene directly in Python and hot-reload Godot over TCP without restarting the process."""
+        import json
+        view = getattr(self, "_godot_view", None)
+        if view is None or self._cesium_embed is None:
+            return
+        raw = self._cesium_scene_provider("SCENARIO")
+        self._cesium_embed.bridge.last_scene = raw
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            return
+        if isinstance(payload, dict) and payload.get("error"):
+            return
+        style = getattr(self, "heat_style", None)
+        err = view.reload_scene(self._augment_godot_payload(payload), style=style, keep_camera=True)
+        if err == "not_running":
+            self.set_godot_mode(True, quiet=True)
+            return
+        if not err:
+            panel = getattr(self, "scene_panel", None)
+            if panel is not None:
+                panel.set_godot(view, getattr(view, "_payload", None))
 
     def _run_js(self, code: str) -> None:
         view = getattr(self._cesium_embed, "view", None)
-        if view is not None:
+        if view is not None and not self.godot_active():
             view.page().runJavaScript(code)
 
     def _push_heat_style(self, *_):
-        """Send the chosen heat-map style to the 3D view (it redraws the visible map)."""
+        """Send the chosen heat-map style to the active 3D view (it redraws the visible map)."""
         embed = self._cesium_embed
         style = getattr(self, "heat_style", None)
-        if embed is not None and style is not None:
+        if embed is not None and style is not None and not self.godot_active():
             embed.view.page().runJavaScript(f"setHeatStyle({style.to_js()});")
+        if self.godot_active():
+            self._push_godot_maps()
         panel = getattr(self.window(), "plots_panel", None)
         if panel is not None and style is not None:          # the I/N protection level is shared with the plots
             panel.set_threshold(style.threshold_on, style.threshold_db)
@@ -720,12 +818,11 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
             self._cesium_embed.show()
             try:
                 if self.godot_active():
-                    self._freeze_cesium(False)               # the page builds the scene: wake it for a moment
-                self._cesium_embed.request_scene("SCENARIO")
-                if self.godot_active():                      # last_scene is refreshed by the page: redraw in Godot
-                    QTimer.singleShot(2500, self._restart_godot)
+                    self._reload_godot_live()                # hot-reload Godot directly; CesiumJS stays frozen
+                else:
+                    self._cesium_embed.request_scene("SCENARIO")
                 if getattr(self, "engine_maps", None) is not None:
                     self.engine_maps.request(data)
                 self._schedule_site_check()
             except Exception as e:
-                print(f"[PreviewTab] CesiumJS render failed: {e}")
+                print(f"[PreviewTab] 3D preview render failed: {e}")

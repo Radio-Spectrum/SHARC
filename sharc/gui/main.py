@@ -670,31 +670,22 @@ class App(WorkbenchMixin, QMainWindow):
             self.open_project(paths[0])
 
     def _open_on_preview(self):
-        """Start on the Topology Preview, with the Godot view when it is installed and an ion token is set (the same
-        view the Cinematic 3D button starts). Anything missing leaves the CesiumJS preview, without a dialog."""
+        """Start on the Topology Preview, using the preferred 3D engine directly (one engine runs at a time)."""
         try:
             self._switch_page("preview", "Topology Preview")
-            self._refresh_preview()
             from core import godot_view
-            if godot_view.preferred_engine() != "godot" or not godot_view.find_godot().exists() \
-                    or not godot_view.ion_token():
-                return
+            tab = getattr(self, "tab_preview", None)
+            if (tab is not None and godot_view.preferred_engine() == "godot"
+                    and godot_view.find_godot().exists() and godot_view.ion_token()):
+                if not tab.set_godot_mode(True, quiet=True):
+                    data = tab._current_yaml()
+                    if getattr(tab, "engine_maps", None) is not None:
+                        tab.engine_maps.request(data)
+                    tab._schedule_site_check()
+                    return
+            self._refresh_preview()
         except Exception:  # noqa: BLE001 - a start-up convenience must never block the window
             return
-        state = {"tries": 0}
-
-        def poll():
-            state["tries"] += 1
-            tab = getattr(self, "tab_preview", None)
-            embed = getattr(tab, "_cesium_embed", None)
-            if tab is None or embed is None or state["tries"] > 90:
-                return
-            if embed.bridge.last_scene:
-                tab.set_godot_mode(True, quiet=True)
-                return
-            QTimer.singleShot(1000, poll)
-
-        QTimer.singleShot(1000, poll)
 
     def _refresh_project_title(self):
         title = f"{self.projects.title()} \u2013 SHARC"

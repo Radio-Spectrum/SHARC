@@ -465,7 +465,11 @@ class ContourTab(QWidget):
             self.lbl_status.setText("Run the contour first: there is nothing to show yet.")
             return False
         import json
-        if not self._run_js(f"setContour({json.dumps(data)}, {'true' if fly else 'false'});"):
+        preview = getattr(self.app, "tab_preview", None)
+        ok = preview.set_contour(data, fly=fly) if hasattr(preview, "set_contour") else self._run_js(
+            f"setContour({json.dumps(data)}, {'true' if fly else 'false'});"
+        )
+        if not ok:
             self.lbl_status.setText("The 3D preview is not available in this installation.")
             return False
         self._connect_ready()
@@ -475,7 +479,11 @@ class ContourTab(QWidget):
         return True
 
     def clear_3d(self) -> None:
-        self._run_js("clearContour();")
+        preview = getattr(self.app, "tab_preview", None)
+        if hasattr(preview, "clear_contour"):
+            preview.clear_contour()
+        else:
+            self._run_js("clearContour();")
 
     def _connect_ready(self):
         """The page restarts when the 3D view reloads: draw the contour again then."""

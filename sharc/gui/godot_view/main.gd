@@ -127,6 +127,14 @@ var obst_cam_xf := Transform3D()
 var obst_still_ms := 0
 var obst_done_ms := 0
 var ground_stable := 0
+var ground_refine_until := 0   # after the lock the lift keeps refining for a while (tiles arrive in waves)
+var ground_lock_meshes := 0
+# Terrain draping: the engine scene is flat (z = height above the centre ground). Objects near the ground are registered
+# with their flat engine position and moved onto the real terrain once the tiles under them are loaded.
+const DRAPE_MAX_Z := 3000.0   # higher points (satellites, HAPS) keep their engine altitude
+var drape_items: Array = []
+var dz_cache := {}   # Vector2i(0.25 m grid) -> terrain height under that point, overlay frame
+var drape_incomplete := false
 var ground_last_meshes := -1
 var ground_bodies: Array = []   # SharcGround colliders, freed when their tile mesh is hidden by a refinement
 var style_next_ms := 0
@@ -258,17 +266,18 @@ func _process(delta: float) -> void:
 	if pick_demo >= 0 and Time.get_ticks_msec() - started_ms > 12000 and not link_card_data.is_empty():
 		var lk: Dictionary = link_card_data[mini(pick_demo, link_card_data.size() - 1)]
 		pick_demo = -1
-		var mid := overlay.to_global((_vec(lk["a"]) + _vec(lk["b"])) * 0.5)
+		var mid := overlay.to_global((_gz(_vec(lk["a"])) + _gz(_vec(lk["b"]))) * 0.5)
 		_pick_link(cam.unproject_position(mid))
 	if args.has("shot") and not shot_taken:
 		_maybe_shot()
 	if basemap != "photo" and Time.get_ticks_msec() >= style_next_ms:
 		style_next_ms = Time.get_ticks_msec() + 1000
 		_style_tiles()
-	if tileset != null and not ground_ok and Time.get_ticks_msec() >= ground_next_ms:
-		ground_next_ms = Time.get_ticks_msec() + 1000
+	if tileset != null and (not ground_ok or Time.get_ticks_msec() < ground_refine_until) \
+			and Time.get_ticks_msec() >= ground_next_ms:
+		ground_next_ms = Time.get_ticks_msec() + (1000 if not ground_ok else 2000)
 		_measure_ground()
-	if ground_ok and obst_incomplete and fresnel_on and cam != null:
+	if ground_ok and ((obst_incomplete and fresnel_on) or drape_incomplete) and cam != null:
 		# Cesium only streams tiles inside the view, so a path profile fills in as the user looks around:
 		# re-sample once the camera has been still for 1.5 s.
 		var xf := cam.global_transform
@@ -277,7 +286,10 @@ func _process(delta: float) -> void:
 			obst_still_ms = Time.get_ticks_msec()
 		elif Time.get_ticks_msec() - obst_still_ms > 1500 and obst_still_ms > obst_done_ms:
 			obst_done_ms = Time.get_ticks_msec()
-			_check_fresnel_obstruction()
+			if drape_incomplete:
+				_drape_overlay()
+			if obst_incomplete and fresnel_on:
+				_check_fresnel_obstruction()
 	if hud != null and Time.get_ticks_msec() >= hud_next_ms:
 		hud_next_ms = Time.get_ticks_msec() + 500
 		_update_hud()
@@ -352,6 +364,7 @@ func _set_basemap(mode: String, photo_asset: int = 2275207) -> void:
 	ground_tries = 0
 	ground_stable = 0
 	ground_last_meshes = -1
+	dz_cache.clear()
 	ground_next_ms = 0
 	_sync_osm_visibility()
 	if overlay != null:
@@ -429,6 +442,10 @@ func _orbit_from_pose(pose: Dictionary) -> void:
 	orbit_range = float(args["range"]) if args.has("range") else maxf(cam_enu.length(), 40.0)
 	orbit_heading = rad_to_deg(atan2(dir.x, dir.y))
 	orbit_pitch = clampf(rad_to_deg(asin(clampf(-dir.z, -1.0, 1.0))), 3.0, 89.0)
+	if args.has("pitch"):
+		orbit_pitch = clampf(float(args["pitch"]), 3.0, 89.0)
+	if args.has("heading"):
+		orbit_heading = float(args["heading"])
 	orbit_home = {"t": orbit_target, "r": orbit_range, "h": orbit_heading, "p": orbit_pitch}
 	t_target = orbit_target
 	t_range = orbit_range
@@ -794,6 +811,7 @@ func _reload_scene(scene_path: String, keep_cam: bool) -> void:
 		ground_tries = 0
 		ground_stable = 0
 		ground_last_meshes = -1
+		dz_cache.clear()
 		ground_next_ms = 0
 	_set_play(false)
 	for c in overlay.get_children():
@@ -1219,6 +1237,7 @@ func _build_overlay(scene: Dictionary) -> void:
 	ue_nodes.clear()
 	ue_pos0.clear()
 	link_meshes.clear()
+	drape_items.clear()
 	const_sat_nodes.clear()
 	const_beam_nodes.clear()
 	const_link_nodes.clear()
@@ -1237,6 +1256,7 @@ func _build_overlay(scene: Dictionary) -> void:
 		var s := float(md.get("scale", 1.0))
 		node.transform = Transform3D(_basis(md["basis"]).scaled(Vector3(s, s, s)), _vec(md["enu"]))
 		overlay.add_child(node)
+		_reg_drape(node, "pos", node.position)
 
 	for ibs in scene.get("indoor_bs", []):
 		var bn := _point(ibs)
@@ -1247,6 +1267,7 @@ func _build_overlay(scene: Dictionary) -> void:
 		var sn := _segment(seg)
 		sn.add_to_group("lyr_beams")
 		overlay.add_child(sn)
+		_reg_drape(sn, "axis", _vec(seg["a"]), _vec(seg["b"]))
 
 	for p in scene.get("points", []):
 		var pd: Dictionary = p
@@ -1254,6 +1275,8 @@ func _build_overlay(scene: Dictionary) -> void:
 		var is_sched := str(pd.get("name", "")).begins_with("Scheduled UE")
 		pn.add_to_group("lyr_beams" if is_sched else "lyr_ues")
 		overlay.add_child(pn)
+		if is_sched:
+			_reg_drape(pn, "pos", pn.position)   # UE nodes are placed by _place_ues (snapshot playback too)
 		if not is_sched:
 			ue_nodes.append(pn)
 			ue_pos0.append(pn.position)
@@ -1262,6 +1285,7 @@ func _build_overlay(scene: Dictionary) -> void:
 		var cnode := _build_beam_cone(cn)
 		cnode.add_to_group("lyr_boresight")
 		overlay.add_child(cnode)
+		_reg_drape(cnode, "axis", _vec(cn["a"]), _vec(cn["b"]))
 
 	for bld in scene.get("buildings", []):
 		var bnode := _build_indoor_building(bld)
@@ -1290,7 +1314,9 @@ func _build_overlay(scene: Dictionary) -> void:
 	fresnel_group.name = "FresnelZones"
 	overlay.add_child(fresnel_group)
 	for f in scene.get("fresnel", []):
-		fresnel_group.add_child(_fresnel(f))
+		var fh := _fresnel(f)
+		fresnel_group.add_child(fh)
+		_reg_drape(fh, "fresnel", _vec(f["a"]), _vec(f["b"]))
 	_set_fresnel_exaggeration(fresnel_exag)
 
 	_build_ground(scene.get("ground", {}))
@@ -1524,6 +1550,8 @@ func _build_system_block(sb: Dictionary) -> void:
 		holder.add_to_group("lyr_victim")
 		overlay.add_child(holder)
 		var mast: Array = sb.get("mast", [])
+		if mast.size() >= 1:
+			_reg_drape(holder, "shift", _vec(mast[0]))   # the whole station moves with the ground under its mast
 		if mast.size() == 2:
 			holder.add_child(_tube_between(_vec(mast[0]), _vec(mast[1]), 0.35, Color("90a4ae")))
 		if sb.has("marker"):
@@ -1647,9 +1675,13 @@ func _build_interf(data: Variant) -> void:
 		var col := _color(pd["rgba"])
 		var a := _vec(pd["a"])
 		var b := _vec(pd["b"])
-		interf_holder.add_child(_line3d([pd["a"], pd["b"]], col))
-		interf_holder.add_child(_point({"name": "BS %d interference" % int(pd.get("bs", 0)),
-			"enu": [a.x, a.y, a.z], "rgba": [col.r, col.g, col.b, 1.0], "radius_m": 3.2}))
+		var ln := _line3d([pd["a"], pd["b"]], col)
+		interf_holder.add_child(ln)
+		_reg_drape(ln, "line", a, b)
+		var ip := _point({"name": "BS %d interference" % int(pd.get("bs", 0)),
+			"enu": [a.x, a.y, a.z], "rgba": [col.r, col.g, col.b, 1.0], "radius_m": 3.2})
+		interf_holder.add_child(ip)
+		_reg_drape(ip, "pos", a)
 	interf_holder.visible = bool(layer_state.get("lyr_interf", false))
 
 
@@ -1663,11 +1695,7 @@ func _set_play(on: bool) -> void:
 	play_accum = 0.0
 	if not play_on:
 		play_idx = 0
-		for i in range(mini(ue_nodes.size(), ue_pos0.size())):
-			(ue_nodes[i] as Node3D).position = ue_pos0[i]
-		for i in range(mini(link_meshes.size(), link_card_data.size())):
-			var lk: Dictionary = link_card_data[i]
-			_reposition_tube(link_meshes[i] as MeshInstance3D, _vec(lk["a"]), _vec(lk["b"]), _color(lk.get("rgba", [0.3, 0.85, 1.0, 0.9])))
+		_place_ues()
 	else:
 		_apply_snapshot_frame(play_idx)
 
@@ -1696,7 +1724,7 @@ func _apply_snapshot_frame(idx: int) -> void:
 	var fbs: Array = f.get("bs", [])
 	var fsnr: Array = f.get("snr", [])
 	for i in range(mini(ue_nodes.size(), fx.size())):
-		(ue_nodes[i] as Node3D).position = Vector3(float(fx[i]), float(fy[i]), ue_h)
+		(ue_nodes[i] as Node3D).position = _gz(Vector3(float(fx[i]), float(fy[i]), ue_h))
 	for i in range(mini(link_meshes.size(), link_card_data.size())):
 		var lk: Dictionary = link_card_data[i]
 		var u_idx := int(lk.get("ue", -1))
@@ -1705,8 +1733,8 @@ func _apply_snapshot_frame(idx: int) -> void:
 		var b_idx := int(fbs[u_idx])
 		if b_idx < 0 or b_idx >= bs_xyz.size():
 			continue
-		var b_pt := _vec(bs_xyz[b_idx])
-		var u_pt := Vector3(float(fx[u_idx]), float(fy[u_idx]), ue_h)
+		var b_pt := _gz(_vec(bs_xyz[b_idx]))
+		var u_pt := _gz(Vector3(float(fx[u_idx]), float(fy[u_idx]), ue_h))
 		var snr := float(fsnr[u_idx]) if u_idx < fsnr.size() else 10.0
 		_reposition_tube(link_meshes[i] as MeshInstance3D, b_pt, u_pt, _jet_color((snr + 10.0) / 50.0, 0.92))
 
@@ -2099,8 +2127,8 @@ func _pick_link(pos: Vector2) -> void:
 	var best_d := 14.0
 	for i in range(link_card_data.size()):
 		var lk: Dictionary = link_card_data[i]
-		var pa := overlay.to_global(_vec(lk["a"]))
-		var pb := overlay.to_global(_vec(lk["b"]))
+		var pa := overlay.to_global(_gz(_vec(lk["a"])))
+		var pb := overlay.to_global(_gz(_vec(lk["b"])))
 		if cam.is_position_behind(pa) or cam.is_position_behind(pb):
 			continue
 		var sa := cam.unproject_position(pa)
@@ -2131,8 +2159,8 @@ func _pick_link(pos: Vector2) -> void:
 		h.add_child(_label(str(row[1]), 12, Color(0.95, 0.97, 1.0, 1.0)))
 		box.add_child(h)
 	link_panel.visible = true
-	var a := _vec(lk2["a"])
-	var b := _vec(lk2["b"])
+	var a := _gz(_vec(lk2["a"]))
+	var b := _gz(_vec(lk2["b"]))
 	if link_mark == null:
 		link_mark = MeshInstance3D.new()
 		link_mark.name = "SelectedLink"
@@ -2447,20 +2475,40 @@ func _measure_ground() -> void:
 	var h: float = float(heights[int(floor(0.2 * float(heights.size() - 1)))])
 	# Keep refining while Cesium streams finer tiles: the first hits come from coarse parents (tens of metres off;
 	# photogrammetry settles after ~20 s). Lock once the height and the tile count stop changing for 6 probes.
+	if ground_ok:
+		# Refinement after the lock: photogrammetry often looks stable on a coarse wave for several seconds. Accept a
+		# change only with at least as many tiles as at the lock, then move the overlay and re-drape everything.
+		if heights.size() >= 15 and meshes.size() >= ground_lock_meshes and absf(h - ground_h) > 0.5:
+			ground_h = h
+			ground_lock_meshes = meshes.size()
+			dz_cache.clear()   # terrain heights are stored relative to the lifted overlay
+			_place_overlay()
+			if orbit and not street_on:
+				_apply_orbit()
+			print("SHARC ground lift refined: %.1f m above the reference altitude (%d tile meshes)" % [h, meshes.size()])
+			_drape_overlay()
+			if fresnel_on:
+				_check_fresnel_obstruction()
+		return
 	if absf(h - ground_h) <= 0.5 and meshes.size() == ground_last_meshes and heights.size() >= 15:
 		ground_stable += 1
 	else:
 		ground_stable = 0
 	ground_last_meshes = meshes.size()
 	ground_ok = ground_stable >= 6 or ground_tries >= 90
+	if ground_ok:
+		ground_refine_until = Time.get_ticks_msec() + 60000
+		ground_lock_meshes = meshes.size()
 	if absf(h - ground_h) > 0.25:
 		ground_h = h
 		_place_overlay()
 		if orbit and not street_on:
 			_apply_orbit()   # the orbit pivot sits on the measured ground, not on the ellipsoid
 		print("SHARC ground lift: %.1f m above the reference altitude (%d of 25 rays hit, %d tile meshes)" % [h, heights.size(), meshes.size()])
-	if ground_ok and fresnel_on:
-		_check_fresnel_obstruction()
+	if ground_ok:
+		_drape_overlay()
+		if fresnel_on:
+			_check_fresnel_obstruction()
 
 
 func _tileset_index(n: Node) -> int:
@@ -2500,23 +2548,15 @@ func _check_fresnel_obstruction() -> void:
 	var meshes: Array = []
 	for ts in tilesets:   # obstacles: every visible surface, buildings included
 		_collect_meshes(ts, meshes)
-	var base := Transform3D(A * enu_to_ecef, A * Vector3(float(ref_ecef[0]) - float(origin_ecef[0]),
-			float(ref_ecef[1]) - float(origin_ecef[1]), float(ref_ecef[2]) - float(origin_ecef[2])))
-	_prune_ground_bodies()
-	var todo: Array = []   # meshes still without a collider; each gets one the first time a probe ray crosses it
-	for mi in meshes:
-		if not (mi as Node).has_node("SharcGround"):
-			todo.append(mi)
 	var t0 := Time.get_ticks_usec()
-	var probe := {"base": base, "inv_base": base.affine_inverse(), "meshes": todo, "built": 0,
-			"space": get_world_3d().direct_space_state, "down": (base.basis * Vector3(0, 0, -1)).normalized()}
+	var probe := _make_probe(meshes, 40 if basemap == "photo" else 160)
 	obst_incomplete = false
 	for holder in fresnel_group.get_children():
 		if holder == marks or not (holder as Node).has_node("Zone"):
 			continue
 		var zi := (holder as Node).get_node("Zone") as MeshInstance3D
 		var lam: float = float(zi.get_meta("lambda"))
-		var foci: Array = zi.get_meta("foci")
+		var foci: Array = zi.get_meta("foci0")   # flat engine geometry; "foci" holds the draped one
 		var a: Vector3 = foci[0]
 		var b: Vector3 = foci[1]
 		var flat := Vector2(b.x - a.x, b.y - a.y).length()
@@ -2553,11 +2593,14 @@ func _check_fresnel_obstruction() -> void:
 		var complete := known == n_s - 1 and not is_nan(float(prof[0])) and not is_nan(float(prof[n_s]))
 		if not complete:
 			obst_incomplete = true
-		if is_nan(float(prof[0])) or is_nan(float(prof[n_s])) or known == 0:
+		# terminal = local ground + engine antenna height; the drape cache gives the same ground the models stand on
+		var ga: float = float(dz_cache[_dz_key(a)]) if dz_cache.has(_dz_key(a)) else float(prof[0])
+		var gb: float = float(dz_cache[_dz_key(b)]) if dz_cache.has(_dz_key(b)) else float(prof[n_s])
+		if is_nan(ga) or is_nan(gb) or known == 0:
 			zi.set_meta("obstruction", {"state": "no tile data", "known": known, "samples": n_s - 1})
 			continue
-		var ta := Vector3(a.x, a.y, float(prof[0]) + a.z)   # terminal = local ground + engine antenna height
-		var tb := Vector3(b.x, b.y, float(prof[n_s]) + b.z)
+		var ta := Vector3(a.x, a.y, ga + a.z)
+		var tb := Vector3(b.x, b.y, gb + b.z)
 		var dist := ta.distance_to(tb)
 		var cos_el := Vector2(tb.x - ta.x, tb.y - ta.y).length() / dist
 		var worst_ratio := INF
@@ -2600,6 +2643,209 @@ func _check_fresnel_obstruction() -> void:
 			(Time.get_ticks_usec() - t0) / 1000.0, int(probe["built"]), "incomplete" if obst_incomplete else "complete"])
 
 
+func _make_probe(meshes: Array, cap: int) -> Dictionary:
+	## Ray-probe context in the reference ENU frame. Meshes still without a collider are kept with their footprint
+	## (xy rectangle in that frame), so a probe only builds colliders for the tiles right under it.
+	_prune_ground_bodies()
+	var base := Transform3D(A * enu_to_ecef, A * Vector3(float(ref_ecef[0]) - float(origin_ecef[0]),
+			float(ref_ecef[1]) - float(origin_ecef[1]), float(ref_ecef[2]) - float(origin_ecef[2])))
+	var inv_base := base.affine_inverse()
+	var rects: Array = []
+	for mi in meshes:
+		var m := mi as MeshInstance3D
+		if m.has_node("SharcGround"):
+			continue
+		var ab := m.get_aabb()
+		var xf := inv_base * m.global_transform
+		var c0: Vector3 = xf * ab.get_endpoint(0)
+		var r := Rect2(Vector2(c0.x, c0.y), Vector2.ZERO)
+		for k in range(1, 8):
+			var c: Vector3 = xf * ab.get_endpoint(k)
+			r = r.expand(Vector2(c.x, c.y))
+		rects.append([m, r.grow(1.0), false])   # [mesh, footprint, collider built]
+	# Bucket the footprints on a 250 m grid so a ray only looks at the tiles of its own cell.
+	var grid := {}
+	var big: Array = []
+	for e in rects:
+		var fr: Rect2 = e[1]
+		var c0i := Vector2i(floori(fr.position.x / 250.0), floori(fr.position.y / 250.0))
+		var c1i := Vector2i(floori(fr.end.x / 250.0), floori(fr.end.y / 250.0))
+		if (c1i.x - c0i.x + 1) * (c1i.y - c0i.y + 1) > 64:
+			big.append(e)   # coarse tiles kilometres wide: checked by every ray
+			continue
+		for cx in range(c0i.x, c1i.x + 1):
+			for cy in range(c0i.y, c1i.y + 1):
+				var key := Vector2i(cx, cy)
+				if not grid.has(key):
+					grid[key] = []
+				(grid[key] as Array).append(e)
+	return {"base": base, "inv_base": inv_base, "grid": grid, "big": big, "built": 0, "cap": cap,
+			"space": get_world_3d().direct_space_state, "down": (base.basis * Vector3(0, 0, -1)).normalized()}
+
+
+func _dz_key(v: Vector3) -> Vector2i:
+	return Vector2i(roundi(v.x * 4.0), roundi(v.y * 4.0))   # 0.25 m: photogrammetry is sharp at roof edges
+
+
+func _gz(v: Vector3) -> Vector3:
+	## Flat engine position -> on the real terrain (engine height kept above the local ground), once it is known.
+	if v.z > DRAPE_MAX_Z:
+		return v
+	var key := _dz_key(v)
+	return v + Vector3(0, 0, float(dz_cache[key])) if dz_cache.has(key) else v
+
+
+func _reg_drape(n: Node, kind: String, a: Vector3, b: Vector3 = Vector3.ZERO) -> void:
+	drape_items.append({"n": n, "k": kind, "a": a, "b": b})
+
+
+func _place_ues() -> void:
+	for i in range(mini(ue_nodes.size(), ue_pos0.size())):
+		(ue_nodes[i] as Node3D).position = _gz(ue_pos0[i])
+	for i in range(mini(link_meshes.size(), link_card_data.size())):
+		var lk: Dictionary = link_card_data[i]
+		_reposition_tube(link_meshes[i] as MeshInstance3D, _gz(_vec(lk["a"])), _gz(_vec(lk["b"])),
+				_color(lk.get("rgba", [0.3, 0.85, 1.0, 0.9])))
+
+
+func _drape_overlay() -> void:
+	## Moves the flat engine scene onto the terrain: each station, UE, beam, cone, link, interference path and
+	## Fresnel zone keeps its engine height above the ground under it. Heat maps and ground fills are drawn without
+	## depth test, so they already cover the relief. Points with no tile loaded yet stay flat and are retried
+	## when the camera stops (Cesium streams the tiles in view only).
+	if overlay == null or tilesets.is_empty():
+		return
+	var t0 := Time.get_ticks_usec()
+	var pts: Array = []
+	for it in drape_items:
+		pts.append(it["a"])
+		if str(it["k"]) in ["axis", "line", "fresnel"]:
+			pts.append(it["b"])
+	pts.append_array(ue_pos0)
+	for lk in link_card_data:
+		pts.append(_vec((lk as Dictionary)["a"]))
+		pts.append(_vec((lk as Dictionary)["b"]))
+	if typeof(snap_data) == TYPE_DICTIONARY and not snap_data.is_empty():
+		var ue_h := float(snap_data.get("ue_h", 1.5))
+		for bxyz in snap_data.get("bs_xyz", []):
+			pts.append(_vec(bxyz))
+		for f in snap_data.get("frames", []):
+			var fx: Array = (f as Dictionary).get("x", [])
+			var fy: Array = (f as Dictionary).get("y", [])
+			for i in range(mini(fx.size(), fy.size())):
+				pts.append(Vector3(float(fx[i]), float(fy[i]), ue_h))
+	var meshes: Array = []
+	for ts in (tilesets if basemap == "photo" else tilesets.slice(0, 1)):   # ground only, not OSM roofs
+		_collect_meshes(ts, meshes)
+	var probe := _make_probe(meshes, 40 if basemap == "photo" else 160)   # photogrammetry trimesh ~17 ms each
+	var spread := 6.0 if basemap == "photo" else 0.0   # photogrammetry: lowest of a 3 x 3 grid, not a roof or a tree
+	drape_incomplete = false
+	var placed := 0
+	var missing := 0
+	for v in pts:
+		var p: Vector3 = v
+		if p.z > DRAPE_MAX_Z or dz_cache.has(_dz_key(p)):
+			continue
+		var z := _surface_z(probe, p.x, p.y, GROUND_LAYER, spread)
+		if is_nan(z):
+			drape_incomplete = true
+			missing += 1
+			continue
+		dz_cache[_dz_key(p)] = z
+		placed += 1
+	if placed == 0:
+		return
+	for it in drape_items:
+		var n: Node = it["n"]
+		if not is_instance_valid(n):
+			continue
+		var a: Vector3 = it["a"]
+		var b: Vector3 = it["b"]
+		var a2 := _gz(a)
+		var b2 := _gz(b)
+		match str(it["k"]):
+			"pos":
+				(n as Node3D).position = a2
+			"shift":
+				(n as Node3D).position = Vector3(0, 0, a2.z - a.z)
+			"axis":   # holder at a, geometry along local +y over |b - a|
+				var l0 := maxf(a.distance_to(b), 0.1)
+				var l1 := maxf(a2.distance_to(b2), 0.1)
+				var bb := _basis_y_to((b2 - a2) / l1)
+				(n as Node3D).transform = Transform3D(Basis(bb.x, bb.y * (l1 / l0), bb.z), a2)
+			"line":
+				var tmp := _line3d([[a2.x, a2.y, a2.z], [b2.x, b2.y, b2.z]], Color.WHITE)
+				(n as MeshInstance3D).mesh = tmp.mesh
+				tmp.free()
+			"fresnel":
+				_redraw_fresnel(n as Node3D, a2, b2)
+	_set_fresnel_exaggeration(fresnel_exag)
+	if play_on:
+		_apply_snapshot_frame(play_idx)
+	else:
+		_place_ues()
+	var lo := INF
+	var hi := -INF
+	for k in dz_cache:
+		lo = minf(lo, float(dz_cache[k]))
+		hi = maxf(hi, float(dz_cache[k]))
+	print("SHARC drape: %d points placed on the terrain (ground %.1f to %.1f m around the centre), %d without tile data yet, %.0f ms, %d colliders built"
+			% [placed, lo, hi, missing, (Time.get_ticks_usec() - t0) / 1000.0, int(probe["built"])])
+	if args.has("selftest"):
+		_drape_selftest()
+
+
+func _drape_selftest() -> void:
+	## Independent check: a fresh vertical ray under each draped station model must hit the ground at the model's
+	## foot (model z minus its engine height).
+	var space := get_world_3d().direct_space_state
+	var worst := 0.0
+	var n := 0
+	for it in drape_items:
+		if str(it["k"]) != "pos" or not is_instance_valid(it["n"]):
+			continue
+		var a: Vector3 = it["a"]
+		if not dz_cache.has(_dz_key(a)):
+			continue
+		var node := it["n"] as Node3D
+		var foot := node.position - Vector3(0, 0, a.z)
+		var offs := [-6.0, 0.0, 6.0] if basemap == "photo" else [0.0]
+		var z := NAN
+		for ox in offs:
+			for oy in offs:
+				var top := overlay.to_global(Vector3(foot.x + ox, foot.y + oy, GROUND_PROBE_TOP_M))
+				var bot := overlay.to_global(Vector3(foot.x + ox, foot.y + oy, -GROUND_PROBE_TOP_M))
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top, bot, GROUND_LAYER))
+				if not hit.is_empty():
+					var hz := overlay.to_local(hit["position"] as Vector3).z
+					z = hz if is_nan(z) else minf(z, hz)
+		if is_nan(z):
+			continue
+		worst = maxf(worst, absf(z - foot.z))
+		n += 1
+	print("SHARC drape selftest: %d stations, worst |model foot - ground| %.2f m" % [n, worst])
+
+
+func _redraw_fresnel(holder: Node3D, a: Vector3, b: Vector3) -> void:
+	## Same exact prolate spheroid as _fresnel, for moved endpoints: foci at the terminals, semi-major axis
+	## (d + lambda/2) / 2, semi-minor sqrt(semi-major^2 - (d/2)^2).
+	var zi := holder.get_node("Zone") as MeshInstance3D
+	var d := maxf(a.distance_to(b), 0.01)
+	var lam := float(zi.get_meta("lambda"))
+	holder.transform = Transform3D(_basis_y_to((b - a) / d), (a + b) * 0.5)
+	for c in holder.get_children():
+		if c != zi and c is MeshInstance3D and (c as MeshInstance3D).mesh is CylinderMesh:
+			((c as MeshInstance3D).mesh as CylinderMesh).height = d
+	zi.set_meta("foci", [a, b])
+	zi.set_meta("dist", d)
+	if lam > 0.0:
+		var half := 0.5 * (d + 0.5 * lam)
+		zi.set_meta("half", half)
+		zi.set_meta("r", sqrt(maxf(half * half - 0.25 * d * d, 0.0)))
+	else:
+		zi.set_meta("half", 0.5 * d)
+
+
 func _surface_z(probe: Dictionary, x: float, y: float, mask: int, spread: float) -> float:
 	## Height (overlay frame) of the first tile surface straight below (x, y), or NAN where no tile is loaded.
 	## spread > 0 takes the lowest of a 3 x 3 grid, so a terminal next to a wall or under a tree finds the ground.
@@ -2609,19 +2855,16 @@ func _surface_z(probe: Dictionary, x: float, y: float, mask: int, spread: float)
 	for ox in offs:
 		for oy in offs:
 			var top := Vector3(x + ox, y + oy, GROUND_PROBE_TOP_M)
-			var bot := Vector3(x + ox, y + oy, -GROUND_PROBE_TOP_M)
-			var todo: Array = probe["meshes"]
-			if int(probe["built"]) < 160 and not todo.is_empty():
-				var left: Array = []
-				for mi in todo:
-					var m := mi as MeshInstance3D
-					var inv := m.global_transform.affine_inverse()
-					if int(probe["built"]) < 160 and m.get_aabb().intersects_segment(inv * (base * top), inv * (base * bot)):
-						_add_ground_collider(m)
-						probe["built"] = int(probe["built"]) + 1
-					else:
-						left.append(mi)
-				probe["meshes"] = left
+			var xy := Vector2(x + ox, y + oy)
+			var cell := Vector2i(floori(xy.x / 250.0), floori(xy.y / 250.0))
+			for e in ((probe["grid"] as Dictionary).get(cell, []) as Array) + (probe["big"] as Array):
+				if bool(e[2]) or not (e[1] as Rect2).has_point(xy):
+					continue
+				if int(probe["built"]) >= int(probe["cap"]):
+					return NAN   # a tile here has no collider yet (budget spent): retry later, not a partial answer
+				_add_ground_collider(e[0] as MeshInstance3D)
+				e[2] = true
+				probe["built"] = int(probe["built"]) + 1
 			var o_w: Vector3 = base * top
 			var q := PhysicsRayQueryParameters3D.create(o_w, o_w + (probe["down"] as Vector3) * 2.0 * GROUND_PROBE_TOP_M, mask)
 			var hit: Dictionary = (probe["space"] as PhysicsDirectSpaceState3D).intersect_ray(q)
@@ -2809,6 +3052,7 @@ func _fresnel(f: Dictionary) -> Node3D:
 	zi.set_meta("lambda", float(f.get("lambda_m", 0.0)))
 	zi.set_meta("dist", float(f.get("dist_m", d)))
 	zi.set_meta("foci", [a, b])
+	zi.set_meta("foci0", [a, b])
 	zi.set_meta("rgba", color)
 	zi.scale = Vector3(float(f["radius_m"]), half, float(f["radius_m"]))
 	holder.add_child(zi)
@@ -2823,7 +3067,9 @@ func _fresnel_selftest() -> void:
 	var worst_axis := 0.0
 	var checked := 0
 	for holder in fresnel_group.get_children():
-		var zi := holder.get_node("Zone") as MeshInstance3D
+		var zi := holder.get_node_or_null("Zone") as MeshInstance3D
+		if zi == null:
+			continue
 		var foci: Array = zi.get_meta("foci")
 		var lam: float = float(zi.get_meta("lambda"))
 		if lam <= 0.0:
@@ -2857,7 +3103,9 @@ func _set_fresnel_exaggeration(k: float) -> void:
 	if fresnel_group == null:
 		return
 	for holder in fresnel_group.get_children():
-		var zi := holder.get_node("Zone") as MeshInstance3D
+		var zi := holder.get_node_or_null("Zone") as MeshInstance3D
+		if zi == null:
+			continue   # the "Obstruction" markers node
 		var r: float = float(zi.get_meta("r")) * k
 		zi.scale = Vector3(r, float(zi.get_meta("half")), r)
 

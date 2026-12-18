@@ -389,3 +389,40 @@ def test_scene_panel_godot_mode_exposes_capability_controls(win, tmp_path):
     assert panel._godot_tool_checks["street"].isChecked()
     panel.clear_godot()
     assert panel._godot_view is None
+
+
+def test_satellite_view_frames_ground_and_satellite():
+    """Satellite view looks North at the middle of the ground-satellite segment and fits both in a 40 deg frustum."""
+    import math
+    from core import godot_view
+    assert godot_view.satellite_view([], 1000.0) is None
+    sv = godot_view.satellite_view([[0.0, 0.0, 600_000.0]], 2000.0)
+    assert sv["target"] == [0.0, 0.0, 300_000.0]
+    assert sv["heading_deg"] == 0.0 and sv["pitch_deg"] == 20.0
+    half = math.radians(20.0)
+    # both ends (300 km from the target) sit inside the vertical half-angle seen from the camera distance
+    assert math.atan(300_000.0 / sv["range"]) < half
+
+
+def test_space_station_scene_has_satellite_view_and_frames_footprint(tmp_path):
+    """A single-space-station scene exports sat_view and the home camera frames the ground (not the whole globe)."""
+    from core import godot_view
+    payload = {"topology_type": "SINGLE_SPACE_STATION",
+               "satellite": {"lat_deg": -15.0, "lon_deg": -47.5, "alt_m": 600_000.0},
+               "earth_station": {"lat_deg": -15.79, "lon_deg": -47.88, "alt_m": 1000.0}}
+    scene = godot_view.godot_scene(payload, tmp_path)
+    assert scene["sat_view"] is not None and scene["sat_view"]["range"] > 600_000.0
+    o = scene["camera"]["o"]
+    ref = scene["reference_ecef"]
+    home_dist = sum((a - b) ** 2 for a, b in zip(o, ref)) ** 0.5
+    assert home_dist < 2.0e6          # nadir is ~95 km away: framed at regional scale, not the whole globe
+
+
+def test_stratified_rng_gives_fixed_quantile():
+    """Heat-map channel draws use a fixed uniform quantile so the LoS fraction per pixel has no speckle."""
+    import numpy as np
+    from core.heatmap import _StratifiedRNG
+    r = _StratifiedRNG(0.25, 1)
+    assert np.all(r.random_sample((3, 4)) == 0.25)
+    assert r.random_sample() == 0.25
+    assert r.normal(0.0, 1.0, 5).shape == (5,)      # other draws are untouched

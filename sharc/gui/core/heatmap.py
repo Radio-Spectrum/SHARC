@@ -41,6 +41,24 @@ def _interp(data: Dict[str, Any]):
                                    fill_value=float(np.nanmin(data["gain"])))
 
 
+MAP_CHANNEL_DRAWS = 16
+
+
+class _StratifiedRNG(np.random.RandomState):
+    """RandomState whose uniform draws are one fixed quantile u for every point.
+
+    Channel models decide LoS as `random_sample() < p_los`. Running K maps with u = (k + 1/2) / K and averaging
+    gives every pixel a LoS fraction within 1/K of its p_los, with no spatial speckle (a random draw per pixel
+    would leave several dB of noise that the iso-lines then trace)."""
+
+    def __init__(self, u: float, seed: int):
+        super().__init__(seed)
+        self._u = float(u)
+
+    def random_sample(self, size=None):  # noqa: D102 - same contract as RandomState.random_sample
+        return np.full(size, self._u) if size is not None else self._u
+
+
 def _channel_loss(es, px: np.ndarray, py: np.ndarray, rx_z: float, gain: np.ndarray,
                   fspl: np.ndarray) -> tuple[np.ndarray, str]:
     """Path loss [dB] from the engine's configured IMT propagation model (`params.imt.channel_model`),
@@ -70,25 +88,36 @@ def _channel_loss(es, px: np.ndarray, py: np.ndarray, rx_z: float, gain: np.ndar
         )
         raw_seed = getattr(es.params.general, "seed", 42)
         seed = int(raw_seed) if str(raw_seed).lstrip("-").isdigit() else 42
-        prop = PropagationFactory.create_propagation(cm, es.params, p, np.random.RandomState(seed))
         paths = PropagationPath.create_default(probe, es.bs)
         g_ue = np.zeros((n_pts, es.bs.num_stations), dtype=float)
         mc_w = getattr(getattr(p.topology, "macrocell", None), "wrap_around", False)
         hs_w = getattr(getattr(p.topology, "hotspot", None), "wrap_around", False)
+        shadow = getattr(p, "shadowing", None)
+        draws = []
         try:
             if getattr(p.topology, "macrocell", None) is not None:
                 p.topology.macrocell.wrap_around = False
             if getattr(p.topology, "hotspot", None) is not None:
                 p.topology.hotspot.wrap_around = False
-            raw = paths.get_path_loss(prop, es.params, float(p.frequency), sta_a_gains=g_ue, sta_b_gains=gain.T)
+            if shadow is not None:
+                p.shadowing = False      # a map shows the median: no log-normal shadowing draw per pixel
+            # The channel draws LoS/NLoS per point; average stratified draws (in dB) so the map shows the
+            # LoS-probability-weighted mean instead of a speckled single realisation.
+            for k in range(MAP_CHANNEL_DRAWS):
+                rng = _StratifiedRNG((k + 0.5) / MAP_CHANNEL_DRAWS, seed + k)
+                prop = PropagationFactory.create_propagation(cm, es.params, p, rng)
+                raw = paths.get_path_loss(prop, es.params, float(p.frequency), sta_a_gains=g_ue, sta_b_gains=gain.T)
+                if isinstance(raw, tuple):
+                    raw = raw[0]
+                draws.append(np.asarray(raw, dtype=float))
         finally:
             if getattr(p.topology, "macrocell", None) is not None:
                 p.topology.macrocell.wrap_around = mc_w
             if getattr(p.topology, "hotspot", None) is not None:
                 p.topology.hotspot.wrap_around = hs_w
-        if isinstance(raw, tuple):
-            raw = raw[0]
-        loss = np.asarray(raw, dtype=float)
+            if shadow is not None:
+                p.shadowing = shadow
+        loss = np.mean(np.stack(draws), axis=0)
         if loss.shape == (es.bs.num_stations, n_pts) and loss.shape != fspl.shape:
             loss = loss.T
         if loss.shape == fspl.shape and np.isfinite(loss).any():

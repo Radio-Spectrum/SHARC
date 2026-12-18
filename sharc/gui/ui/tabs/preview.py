@@ -709,17 +709,15 @@ class PreviewTab(QWidget, Geometry3DMixin, SceneBuilderMixin, CesiumBridgeMixin)
         if panel is not None:
             panel.set_godot(view, getattr(view, "_payload", None))
         self._hold_cesium_legend(True)
+        self._show_plots_dock()
         return ""
 
-    def _dock_plots_visible(self, visible: bool) -> None:
+    def _show_plots_dock(self) -> None:
+        """The Plots tab sits under the simulation: open and raise it, so it is the tab that shows."""
         dock = getattr(self.window(), "dock_plots", None)
-        if dock is None:
-            return
-        if not visible:
-            self._plots_dock_was_open = dock.isVisible()
-            dock.hide()
-        elif getattr(self, "_plots_dock_was_open", True):
+        if dock is not None:
             dock.show()
+            dock.raise_()
 
     def _hold_cesium_legend(self, hold: bool) -> None:
         """The floating Legend of the CesiumJS page stays closed while Godot draws."""

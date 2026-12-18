@@ -17,8 +17,8 @@ const GROUND_LAYER := 1 << 19
 
 const BASEMAPS := {
 	"photo": {"title": "Photorealistic 3D (Google)", "assets": [2275207]},
-	"osm": {"title": "World terrain + OSM buildings", "assets": [1, 96188]},
-	"terrain": {"title": "World terrain (Cesium)", "assets": [1]},
+	"osm": {"title": "World terrain + OSM buildings", "assets": [1, 96188], "imagery": 2},
+	"terrain": {"title": "World terrain (Cesium)", "assets": [1], "imagery": 4},
 }
 
 const FACADE_HEX := [
@@ -63,6 +63,8 @@ var orbit_heading := 0.0
 var orbit_pitch := 45.0
 var orbit_range := 1500.0
 var orbit_home := {}
+var sat_view_cfg := {}
+var sat_view_on := false
 var t_target := Vector3.ZERO
 var t_heading := 0.0
 var t_pitch := 45.0
@@ -113,6 +115,9 @@ var legend_in_view := true
 
 # Ground elevation measurement on streamed 3D Tiles
 var ground_h := 0.0
+# Ground probe rays run from +9 km to -9 km around the reference altitude (covers any terrain, even when the
+# scene reference altitude is 0 m on a high plateau).
+const GROUND_PROBE_TOP_M := 9000.0
 var ground_ok := false
 var ground_next_ms := 0
 var ground_tries := 0
@@ -199,6 +204,13 @@ func _ready() -> void:
 			_orbit_from_pose(scene["camera"])
 	if args.has("basemap"):
 		_set_basemap(str(args["basemap"]))
+	if args.has("satview") and orbit:
+		_frame_satellite()
+		orbit_range = t_range
+		orbit_target = t_target
+		orbit_heading = t_heading
+		orbit_pitch = t_pitch
+		_apply_orbit()
 	cards_on = args.has("cards")
 	if not cards_on:
 		for c in [specs_panel, contrib_panel, layers_panel, plots_panel]:
@@ -294,6 +306,9 @@ func _set_basemap(mode: String, photo_asset: int = 2275207) -> void:
 	tilesets.clear()
 	tileset = null
 	basemap = mode
+	if env != null:
+		# Draped Bing imagery is lit by the sun (photogrammetry is not): lift exposure so it is not murky.
+		env.tonemap_exposure = 1.0 if mode == "photo" else 1.8
 	var ids: Array = (BASEMAPS[mode]["assets"] as Array).duplicate()
 	if mode == "photo":
 		ids = [photo_asset]
@@ -303,6 +318,13 @@ func _set_basemap(mode: String, photo_asset: int = 2275207) -> void:
 		ts.data_source = 0
 		ts.ion_asset_id = int(id)
 		ts.maximum_screen_space_error = max_sse
+		# Raster imagery draped on the terrain (ion asset 2 = Bing Maps aerial, 4 = Bing Maps road);
+		# without it Cesium World Terrain renders as a bare dark mesh.
+		if int(id) == 1 and BASEMAPS[mode].has("imagery"):
+			var ov := CesiumIonRasterOverlay.new()
+			ov.name = "Imagery"
+			ov.asset_id = int(BASEMAPS[mode]["imagery"])
+			ts.add_child(ov)
 		globe.add_child(ts)
 		ts.rotation_degrees = Vector3(90, 0, 0)
 		tilesets.append(ts)
@@ -417,7 +439,7 @@ func _apply_orbit() -> void:
 	var p := deg_to_rad(orbit_pitch)
 	var dir := Vector3(sin(h) * cos(p), cos(h) * cos(p), -sin(p))
 	var up := Vector3(sin(h) * sin(p), cos(h) * sin(p), cos(p))
-	var cam_enu := orbit_target - orbit_range * dir
+	var cam_enu := orbit_target + Vector3(0.0, 0.0, ground_h) - orbit_range * dir
 	var o_off := enu_to_ecef * cam_enu
 	var d := enu_to_ecef * dir
 	var u := enu_to_ecef * up
@@ -487,7 +509,8 @@ func _step_street(delta: float) -> void:
 func _apply_street() -> void:
 	# Follow real tile elevation under the walker when colliders exist
 	var local_z := _sample_tile_z_at(street_enu.x, street_enu.y)
-	var cam_enu := Vector3(street_enu.x, street_enu.y, local_z + street_eye)
+	# local_z is relative to the lifted overlay, so add the measured ground lift to get reference-ENU height
+	var cam_enu := Vector3(street_enu.x, street_enu.y, ground_h + local_z + street_eye)
 	var dir := Vector3(sin(street_heading) * cos(street_pitch), cos(street_heading) * cos(street_pitch), sin(street_pitch))
 	var up := Vector3(-sin(street_heading) * sin(street_pitch), -cos(street_heading) * sin(street_pitch), cos(street_pitch))
 	var o_off := enu_to_ecef * cam_enu
@@ -591,6 +614,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_reset_view()
 		elif key == KEY_N:
 			t_heading = 0.0
+		elif key == KEY_V:
+			_frame_satellite()
 		elif key == KEY_T:
 			_toggle_2d_mode()
 		elif key == KEY_C:
@@ -1005,8 +1030,10 @@ func _build_heat() -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.no_depth_test = false
-	mat.render_priority = 2
+	# Draped over the 3D tiles like a CesiumJS classification: buildings no longer punch holes in the map.
+	# Lowest priority so links, labels and cones still draw on top of it.
+	mat.no_depth_test = true
+	mat.render_priority = -20
 	quad.material = mat
 	heat_node = MeshInstance3D.new()
 	heat_node.name = "HeatMap"
@@ -1163,6 +1190,8 @@ func _update_heat_readout(screen_pos: Vector2) -> void:
 
 # ---------------------------------------------------------------------------------------------- Engine Scene Builders
 func _build_overlay(scene: Dictionary) -> void:
+	sat_view_cfg = scene.get("sat_view", {}) if scene.get("sat_view") is Dictionary else {}
+	sat_view_on = false
 	ue_nodes.clear()
 	ue_pos0.clear()
 	link_meshes.clear()
@@ -1505,11 +1534,10 @@ func _build_system_block(sb: Dictionary) -> void:
 		if sb.get("centroid") != null:
 			var cl: Dictionary = sb["centroid"]
 			sholder.add_child(_dashed_line3d([cl["a"], cl["b"]], Color(1.0, 0.671, 0.0, 0.9), 24))
-			sholder.add_child(_label3d(str(cl["label"]), _vec(cl["b"]), Color(1.0, 0.671, 0.0, 1.0), 15))
+			sholder.add_child(_label3d(str(cl["label"]), _vec(cl["b"]), Color(1.0, 0.671, 0.0, 1.0), 15, 48.0))
 		for lb in sb.get("labels", []):
 			var lbd: Dictionary = lb
-			var off := Vector3(0, float(lbd.get("offset_y", 0.0)), 0)
-			sholder.add_child(_label3d(str(lbd["text"]), _vec(lbd["enu"]) + off, _color(lbd["rgba"]), 16))
+			sholder.add_child(_label3d(str(lbd["text"]), _vec(lbd["enu"]), _color(lbd["rgba"]), 16, float(lbd.get("offset_y", 0.0))))
 
 		var fph := Node3D.new()
 		fph.name = "SatelliteFootprint"
@@ -1821,7 +1849,7 @@ func _build_contour(data: Variant, fly: bool) -> void:
 		var pts: Array = cd["pts"]
 		contour_holder.add_child(_ribbon(pts, w, col))
 		if bool(cd.get("fill", false)):
-			contour_holder.add_child(_fan(pts, Color(col.r, col.g, col.b, 0.16), false))
+			contour_holder.add_child(_fan(pts, Color(col.r, col.g, col.b, 0.10), false))
 	var ends: Array = d.get("ray_ends", [])
 	if ends.size() > 2:
 		contour_holder.add_child(_dashed_line3d(ends, Color(1.0, 1.0, 1.0, 0.55), 36))
@@ -1851,7 +1879,7 @@ func _build_center_pin() -> void:
 	overlay.add_child(holder)
 	holder.add_child(_point({"name": "Scenario centre", "enu": [0.0, 0.0, 3.0],
 		"rgba": [0.31, 0.616, 0.871, 1.0], "radius_m": 2.4}))
-	holder.add_child(_label3d("Scenario centre", Vector3(0, 0, 9.0), Color(0.85, 0.94, 1.0, 0.95), 14))
+	holder.add_child(_label3d("Scenario centre", Vector3(0, 0, 9.0), Color(0.85, 0.94, 1.0, 0.95), 14, 24.0))
 
 
 # ---------------------------------------------------------------------------------------------- Ground & Primitives
@@ -1914,6 +1942,16 @@ func _fan3d(pts: Array, color: Color, apex_first: bool) -> MeshInstance3D:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.albedo_color = color
+	# Flat ground fills (cells, sectors, footprints) are draped like CesiumJS ground primitives: relief and
+	# buildings would otherwise punch holes in them. Drawn after the heat map (-20), before lines and labels.
+	var flat := true
+	for p in pts:
+		if absf(_vec(p).z) > 50.0:
+			flat = false
+			break
+	if flat:
+		mat.no_depth_test = true
+		mat.render_priority = -10
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -1986,8 +2024,11 @@ func _reposition_tube(mi: MeshInstance3D, a: Vector3, b: Vector3, color: Color) 
 	mi.transform = Transform3D(_basis_y_to(dir), (a + b) * 0.5)
 
 
-func _label3d(text: String, pos: Vector3, color: Color, font_px: int = 16) -> Label3D:
+func _label3d(text: String, pos: Vector3, color: Color, font_px: int = 16, shift_px: float = 0.0) -> Label3D:
+	## Labels keep their size on screen, so the shift is in pixels (positive = up): labels that sit on the same
+	## point (satellite, nadir, scenario centre) are spread apart instead of printed over each other.
 	var l := Label3D.new()
+	l.offset = Vector2(0.0, -shift_px)
 	l.text = text
 	l.position = pos
 	l.modulate = color
@@ -2088,6 +2129,8 @@ func _style_tiles() -> void:
 		var meshes: Array = []
 		_collect_meshes(tilesets[ti], meshes)
 		var terrain := (basemap != "photo") and (ti == 0)
+		if terrain:
+			continue   # terrain keeps the plugin material: it carries the draped raster imagery
 		for mi in meshes:
 			var m := mi as MeshInstance3D
 			if m.has_meta("sharc_styled"):
@@ -2153,6 +2196,7 @@ func _build_menu() -> void:
 	menu.add_separator()
 	menu.add_item("Reset view  (R)", 1)
 	menu.add_item("Top-down / 3D  (T)", 11)
+	menu.add_check_item("Satellite view  (V)", 13)
 	menu.add_check_item("Street view", 12)
 	menu.add_check_item("Cinematic orbit  (C)", 2)
 	menu.add_separator()
@@ -2179,6 +2223,8 @@ func _open_menu(at: Vector2) -> void:
 	for id in [21, 22, 23]:
 		menu.set_item_disabled(menu.get_item_index(id), rmb_context_lla.is_empty())
 	menu.set_item_checked(menu.get_item_index(12), street_on)
+	menu.set_item_checked(menu.get_item_index(13), sat_view_on)
+	menu.set_item_disabled(menu.get_item_index(13), sat_view_cfg.is_empty())
 	menu.set_item_checked(menu.get_item_index(2), cine)
 	menu.set_item_checked(menu.get_item_index(3), fresnel_on)
 	menu.set_item_checked(menu.get_item_index(7), help_open)
@@ -2205,6 +2251,7 @@ func _on_menu(id: int) -> void:
 		1: _reset_view()
 		11: _toggle_2d_mode()
 		12: _set_street(not street_on)
+		13: _frame_satellite()
 		2:
 			cine = not cine
 			cine_t = 0.0
@@ -2225,6 +2272,7 @@ func _reset_view() -> void:
 		return
 	cine = false
 	mode_2d = false
+	sat_view_on = false
 	t_target = orbit_home["t"]
 	t_range = orbit_home["r"]
 	t_heading = orbit_home["h"]
@@ -2232,18 +2280,23 @@ func _reset_view() -> void:
 
 
 func _frame_satellite() -> void:
-	# Frame satellite + network together when a space station or constellation is present
-	var far_d := 0.0
-	for n in get_tree().get_nodes_in_group("lyr_sat"):
-		if n is Node3D and (n as Node3D).get_parent() == overlay:
-			far_d = maxf(far_d, (n as Node3D).position.length())
-	if far_d > 1000.0:
-		if street_on:
-			_set_street(false)
-		cine = false
-		t_target = Vector3.ZERO
-		t_range = minf(far_d * 1.65, 9.5e7)
-		t_pitch = 35.0
+	# Orbital "satellite view" (CesiumJS frameScene with satellites): ground network and satellites in one frame.
+	# Pressing it again returns to the home (ground) view.
+	if sat_view_cfg.is_empty():
+		return
+	if street_on:
+		_set_street(false)
+	cine = false
+	mode_2d = false
+	if sat_view_on:
+		sat_view_on = false
+		_reset_view()
+		return
+	sat_view_on = true
+	t_target = _vec(sat_view_cfg["target"])
+	t_range = float(sat_view_cfg["range"])
+	t_heading = float(sat_view_cfg.get("heading_deg", 0.0))
+	t_pitch = float(sat_view_cfg.get("pitch_deg", 20.0))
 
 
 func _cycle_fresnel() -> void:
@@ -2293,7 +2346,8 @@ func _collect_meshes(node: Node, out: Array) -> void:
 
 func _measure_ground() -> void:
 	var meshes: Array = []
-	for ts in tilesets:
+	# Photogrammetry is one surface; with terrain + OSM buildings only the terrain (first tileset) is ground.
+	for ts in (tilesets if basemap == "photo" else tilesets.slice(0, 1)):
 		_collect_meshes(ts, meshes)
 	if meshes.is_empty():
 		return
@@ -2307,16 +2361,21 @@ func _measure_ground() -> void:
 		if m.has_node("SharcGround") or built >= 24:
 			continue
 		var inv := m.global_transform.affine_inverse()
-		var o_l: Vector3 = inv * (base * Vector3(0, 0, 900.0))
+		var o_l: Vector3 = inv * (base * Vector3(0, 0, GROUND_PROBE_TOP_M))
 		var d_l: Vector3 = (inv.basis * d_w).normalized()
-		if not m.get_aabb().grow(180.0).intersects_segment(o_l, o_l + d_l * 1800.0):
+		if not m.get_aabb().grow(180.0).intersects_segment(o_l, o_l + d_l * 2.0 * GROUND_PROBE_TOP_M):
 			continue
 		var body := StaticBody3D.new()
 		body.name = "SharcGround"
 		body.collision_layer = GROUND_LAYER
 		body.collision_mask = 0
 		var shape := CollisionShape3D.new()
-		shape.shape = m.mesh.create_trimesh_shape()
+		var tri := m.mesh.create_trimesh_shape()
+		if tri is ConcavePolygonShape3D:
+			# Tile winding is mirrored by the ECEF->Godot axis swap: without this the downward rays hit back faces
+			# and are ignored, so the ground lift never locked on terrain tiles.
+			(tri as ConcavePolygonShape3D).backface_collision = true
+		shape.shape = tri
 		body.add_child(shape)
 		m.add_child(body)
 		built += 1
@@ -2324,8 +2383,8 @@ func _measure_ground() -> void:
 	var heights: Array = []
 	for gx in range(-2, 3):
 		for gy in range(-2, 3):
-			var o_w: Vector3 = base * Vector3(gx * 60.0, gy * 60.0, 900.0)
-			var q := PhysicsRayQueryParameters3D.create(o_w, o_w + d_w * 1800.0, GROUND_LAYER)
+			var o_w: Vector3 = base * Vector3(gx * 60.0, gy * 60.0, GROUND_PROBE_TOP_M)
+			var q := PhysicsRayQueryParameters3D.create(o_w, o_w + d_w * 2.0 * GROUND_PROBE_TOP_M, GROUND_LAYER)
 			var hit := space.intersect_ray(q)
 			if not hit.is_empty():
 				heights.append((inv_base * (hit["position"] as Vector3)).z)
@@ -2334,10 +2393,13 @@ func _measure_ground() -> void:
 		return
 	heights.sort()
 	var h: float = float(heights[int(floor(0.2 * float(heights.size() - 1)))])
-	ground_ok = heights.size() >= 15 or ground_tries >= 20
+	# Keep refining for a few seconds: the first hits come from coarse parent tiles (tens of metres off).
+	ground_ok = (heights.size() >= 15 and ground_tries >= 8) or ground_tries >= 20
 	if absf(h - ground_h) > 0.25:
 		ground_h = h
 		_place_overlay()
+		if orbit and not street_on:
+			_apply_orbit()   # the orbit pivot sits on the measured ground, not on the ellipsoid
 		print("SHARC ground lift: %.1f m above the reference altitude (%d of 25 rays hit, %d tile meshes)" % [h, heights.size(), meshes.size()])
 
 

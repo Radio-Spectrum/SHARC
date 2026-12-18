@@ -498,10 +498,9 @@ class ScenePanel(QScrollArea):
         vh.setContentsMargins(8, 4, 8, 4)
         btns = [("Frame scene", "reset", "Zoom to the network / reference scene (R)"),
                 ("2D / 3D", "mode_2d", "Toggle top-down map view and 3D perspective (T)")]
-        has_space = (any(s.get("kind") == "space_station" for s in (sc.get("systems") or []))
-                     or bool((sc.get("ntn") or {}).get("sat_enu")) or bool(sc.get("constellations")))
-        if has_space:
-            btns.append(("Frame satellite", "frame_sat", "Zoom out to frame both the satellite and the ground network"))
+        if sc.get("sat_view"):
+            btns.append(("Satellite view", "frame_sat",
+                         "Orbital view with the ground network and the satellites in one frame; click again to return (V)"))
         for text, cmd, tip in btns:
             b = QPushButton(text)
             b.setToolTip(tip)

@@ -172,6 +172,33 @@ def camera_pose(lat_deg: float, lon_deg: float, alt_m: float, range_m: float, pi
     return {"o": o.tolist(), "d": d.tolist(), "u": u.tolist(), "r": np.cross(d, u).tolist(), "fovy_deg": fovy_deg}
 
 
+def satellite_view(sat_enus: List[List[float]], ground_extent_m: float,
+                   fovy_deg: float = 40.0) -> Optional[Dict[str, Any]]:
+    """Orbital "satellite view" (CesiumJS frameScene with satellites): look North from the South, pitched 20° down,
+    at the middle of the ground-to-satellite segment, far enough that the network and every satellite fit the frame.
+
+    Returns the Godot orbit parameters {target (ENU m), range (m), heading_deg, pitch_deg} or None without satellites."""
+    if not sat_enus:
+        return None
+    sats = np.asarray(sat_enus, dtype=float)
+    centre = sats.mean(axis=0)
+    target = 0.5 * centre
+    radius = max(float(np.max(np.linalg.norm(sats - target, axis=1))), float(np.linalg.norm(target)),
+                 float(ground_extent_m))
+    rng = 1.25 * radius / math.tan(math.radians(fovy_deg) / 2.0)
+    return {"target": target.tolist(), "range": rng, "heading_deg": 0.0, "pitch_deg": 20.0}
+
+
+def ground_enu(lat_deg: float, lon_deg: float, height_m: float, ref_ecef: np.ndarray,
+               ref_basis: np.ndarray) -> List[float]:
+    """ENU of a point `height_m` above the scene reference altitude (ground features, not absolute altitudes).
+
+    Ground features used to be placed at a fixed altitude above the ellipsoid; with a reference at 1000 m they sat
+    about 1 km under the overlay ground the Godot view lifts onto the terrain."""
+    ref_alt = ecef_to_geodetic(float(ref_ecef[0]), float(ref_ecef[1]), float(ref_ecef[2]))[2]
+    return lla_to_enu(lat_deg, lon_deg, ref_alt + float(height_m), ref_ecef, ref_basis)
+
+
 def jet(t: float) -> List[float]:
     """The colour scale of the beam markers in the CesiumJS preview (app.js jetRGB), as 0..1 RGB."""
     t = min(1.0, max(0.0, float(t)))
@@ -419,17 +446,28 @@ def _render_styled_heat_rgba(m: Dict[str, Any], n: int, key: str, style=None) ->
             rgba[iso, :3] = rgba[iso, :3] * 0.45 + 0.55
             alpha[iso] = np.maximum(alpha[iso], 0.75)
     elif st.isolines and S >= 32:
+        # Trace iso-lines on a lightly smoothed copy: on the raw upsampled grid the many array side-lobe nulls
+        # turn every line into a pixel staircase. The colours still come from the unsmoothed field.
+        k = max(1, S // 128)
+        sm = level
+        for _ in range(2):
+            pad = np.pad(sm, k, mode="edge")
+            sm = sum(pad[k + dy:k + dy + S, k + dx:k + dx + S] for dy in (-k, 0, k) for dx in (-k, 0, k)) / 9.0
+        right = np.pad(sm[:, 1:], ((0, 0), (0, 1)), mode="edge")
+        down = np.pad(sm[1:, :], ((0, 1), (0, 0)), mode="edge")
         raw_step = max(span / 8.0, 1e-6)
         mag = 10.0 ** math.floor(math.log10(raw_step))
         nice_step = min((k * mag for k in (1.0, 2.0, 5.0, 10.0)), key=lambda v: abs(v - raw_step))
         step = span / st.bands if st.bands >= 2 else nice_step
         origin = lo if st.bands >= 2 else 0.0
-        c0 = np.floor((level - origin) / max(step, 1e-9))
+        c0 = np.floor((sm - origin) / max(step, 1e-9))
         cr = np.floor((right - origin) / max(step, 1e-9))
         cd = np.floor((down - origin) / max(step, 1e-9))
         iso = (c0 != cr) | (c0 != cd)
-        rgba[iso, :3] = rgba[iso, :3] * 0.55 + 0.45
-        alpha[iso] = np.minimum(1.0, alpha[iso] + 0.2)
+        rgba[iso, :3] = rgba[iso, :3] * 0.75 + 0.25
+        alpha[iso] = np.minimum(1.0, alpha[iso] + 0.08)
+        right = np.pad(level[:, 1:], ((0, 0), (0, 1)), mode="edge")
+        down = np.pad(level[1:, :], ((0, 1), (0, 0)), mode="edge")
 
     if key.endswith("inr") and st.threshold_on:
         thr = float(st.threshold_db)
@@ -740,10 +778,10 @@ def _build_space_station_block(part: Dict[str, Any], files: _GlbFiles, ref_ecef:
     """Single space station: satellite model, nadir line, ES link, boresight, 3D footprint shells and lobe."""
     sat = part["satellite"]
     sat_enu = lla_to_enu(sat["lat_deg"], sat["lon_deg"], sat["alt_m"], ref_ecef, ref_basis)
-    nadir_enu = lla_to_enu(sat["lat_deg"], sat["lon_deg"], 0.0, ref_ecef, ref_basis)
+    nadir_enu = ground_enu(sat["lat_deg"], sat["lon_deg"], 0.0, ref_ecef, ref_basis)
     fp = part.get("footprint") if isinstance(part.get("footprint"), dict) else None
     pointing = (fp or {}).get("pointing")
-    aim_enu = (lla_to_enu(pointing["target_lat_deg"], pointing["target_lon_deg"], 0.0, ref_ecef, ref_basis)
+    aim_enu = (ground_enu(pointing["target_lat_deg"], pointing["target_lon_deg"], 0.0, ref_ecef, ref_basis)
                if pointing else nadir_enu)
     radial_up = np.subtract(sat_enu, nadir_enu)
     sat_basis = orient_toward_axes(sat_enu, aim_enu, radial_up=radial_up)
@@ -762,11 +800,11 @@ def _build_space_station_block(part: Dict[str, Any], files: _GlbFiles, ref_ecef:
         {"text": f"SAT  alt {float(sat['alt_m']) / 1000.0:.0f} km\nsub-sat {float(sat['lat_deg']):.2f}°, {float(sat['lon_deg']):.2f}°",
          "enu": sat_enu, "rgba": [1.0, 0.09, 0.267, 1.0]},
         {"text": f"nadir {float(sat['lat_deg']):.2f}°, {float(sat['lon_deg']):.2f}°",
-         "enu": nadir_enu, "rgba": [1.0, 0.09, 0.267, 0.95]},
+         "enu": nadir_enu, "rgba": [1.0, 0.09, 0.267, 0.95], "offset_y": -26},
     ]
     if role:
         r_col = [1.0, 0.439, 0.263, 1.0] if role == "interferer" else [0.0, 0.898, 1.0, 1.0]
-        labels.append({"text": f"{role.upper()}  ·  satellite", "enu": sat_enu, "rgba": r_col, "offset_y": 28})
+        labels.append({"text": f"{role.upper()}  ·  satellite", "enu": sat_enu, "rgba": r_col, "offset_y": 44})
 
     es_link = None
     es = part.get("earth_station")
@@ -790,7 +828,7 @@ def _build_space_station_block(part: Dict[str, Any], files: _GlbFiles, ref_ecef:
             rgb = turbo(t)
         else:
             rgb = [0.878, 0.251, 0.984]
-        pts = [lla_to_enu(p["lat_deg"], p["lon_deg"], 0.0, ref_ecef, ref_basis) for p in raw_ring]
+        pts = [ground_enu(p["lat_deg"], p["lon_deg"], 0.0, ref_ecef, ref_basis) for p in raw_ring]
         pts.append(pts[0])
         shells.append({"level_db": k, "main": k == "-3", "rgb": rgb, "ring": pts,
                        "fill_alpha": 0.20 if rings_dict else 0.12,
@@ -799,7 +837,7 @@ def _build_space_station_block(part: Dict[str, Any], files: _GlbFiles, ref_ecef:
     boresight = {"a": sat_enu, "b": aim_enu} if pointing else None
     centroid_line = None
     if isinstance(part.get("bs_centroid"), dict):
-        c_enu = lla_to_enu(part["bs_centroid"]["lat_deg"], part["bs_centroid"]["lon_deg"], 0.0, ref_ecef, ref_basis)
+        c_enu = ground_enu(part["bs_centroid"]["lat_deg"], part["bs_centroid"]["lon_deg"], 0.0, ref_ecef, ref_basis)
         n_bs = len(part.get("country_bs") or ((part.get("country") or {}).get("sites") or []))
         centroid_line = {"a": sat_enu, "b": c_enu, "label": f"boresight target: centroid of {n_bs} BS"}
 
@@ -831,7 +869,7 @@ def _build_constellation_block(part: Dict[str, Any], files: _GlbFiles, ref_ecef:
     for k, s in enumerate(c.get("satellites") or []):
         rgb = hsl_rgb((k * 0.618033988) % 1.0, 0.65, 0.55)
         pos = lla_to_enu(s["lat_deg"], s["lon_deg"], s["alt_m"], ref_ecef, ref_basis)
-        nadir = lla_to_enu(s["lat_deg"], s["lon_deg"], 0.0, ref_ecef, ref_basis)
+        nadir = ground_enu(s["lat_deg"], s["lon_deg"], 0.0, ref_ecef, ref_basis)
         sat_enus.append(pos)
         dist = max(float(np.linalg.norm(pos)), 20_000.0)
         m = _model(f"Constellation SAT {k + 1}", sat_glb, pos, scale=max(100.0, min(dist * 0.015, 180_000.0)),
@@ -858,13 +896,13 @@ def _build_constellation_block(part: Dict[str, Any], files: _GlbFiles, ref_ecef:
         beams_out.append({"sat": k, "rgb": rgb, "ring": ring})
 
     for u in c.get("ues") or []:
-        ues_out.append(lla_to_enu(u["lat_deg"], u["lon_deg"], 1.5, ref_ecef, ref_basis))
+        ues_out.append(ground_enu(u["lat_deg"], u["lon_deg"], 1.5, ref_ecef, ref_basis))
 
     for lk in c.get("links") or []:
         k = int(lk.get("sat", 0))
         if 0 <= k < len(sat_enus):
             rgb = hsl_rgb((k * 0.618033988) % 1.0, 0.65, 0.55)
-            u_pos = lla_to_enu(lk["ue_lat_deg"], lk["ue_lon_deg"], 1.5, ref_ecef, ref_basis)
+            u_pos = ground_enu(lk["ue_lat_deg"], lk["ue_lon_deg"], 1.5, ref_ecef, ref_basis)
             links_out.append({"sat": k, "a": u_pos, "b": sat_enus[k], "rgba": rgb + [0.6]})
 
     return {"models": models_out, "satellites": sats_out, "beams": beams_out,
@@ -927,7 +965,7 @@ def _build_country_block(part: Dict[str, Any], files: _GlbFiles, ref_ecef: np.nd
                 if lm:
                     models_out.append(lm)
 
-    ues = [lla_to_enu(u["lat_deg"], u["lon_deg"], 1.5, ref_ecef, ref_basis) for u in (c.get("ues") or [])]
+    ues = [ground_enu(u["lat_deg"], u["lon_deg"], 1.5, ref_ecef, ref_basis) for u in (c.get("ues") or [])]
     return {"sites": site_pts, "cells": cells, "wedges": wedges, "cones": cones,
             "ues": ues, "models": models_out, "cell_r": R}
 
@@ -990,9 +1028,9 @@ def _build_borders(borders_raw: Sequence[Dict[str, Any]], ref_ecef: np.ndarray, 
                         or min(abs(lo - ref_lon) for lo in lons[::max(1, len(lons) // 8)]) > max_deg):
             continue
         step = 1 if sel or len(lats) <= 120 else max(1, len(lats) // 120)
-        pts = [lla_to_enu(lats[i], lons[i], 15.0, ref_ecef, ref_basis) for i in range(0, len(lats), step)]
-        if pts[-1] != lla_to_enu(lats[-1], lons[-1], 15.0, ref_ecef, ref_basis):
-            pts.append(lla_to_enu(lats[-1], lons[-1], 15.0, ref_ecef, ref_basis))
+        pts = [ground_enu(lats[i], lons[i], 15.0, ref_ecef, ref_basis) for i in range(0, len(lats), step)]
+        if pts[-1] != ground_enu(lats[-1], lons[-1], 15.0, ref_ecef, ref_basis):
+            pts.append(ground_enu(lats[-1], lons[-1], 15.0, ref_ecef, ref_basis))
         out.append({"selected": sel, "pts": pts})
     return out
 
@@ -1000,12 +1038,12 @@ def _build_borders(borders_raw: Sequence[Dict[str, Any]], ref_ecef: np.ndarray, 
 def _build_graticule_and_cities(ref_ecef: np.ndarray, ref_basis: np.ndarray) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     lines = []
     for lat in range(-60, 61, 30):
-        pts = [lla_to_enu(lat, lon, 100.0, ref_ecef, ref_basis) for lon in range(-180, 181, 5)]
+        pts = [ground_enu(lat, lon, 100.0, ref_ecef, ref_basis) for lon in range(-180, 181, 5)]
         lines.append({"major": lat == 0, "pts": pts})
     for lon in range(-180, 180, 30):
-        pts = [lla_to_enu(lat, lon, 100.0, ref_ecef, ref_basis) for lat in range(-85, 86, 5)]
+        pts = [ground_enu(lat, lon, 100.0, ref_ecef, ref_basis) for lat in range(-85, 86, 5)]
         lines.append({"major": lon == 0, "pts": pts})
-    cities = [{"name": name, "enu": lla_to_enu(la, lo, 50.0, ref_ecef, ref_basis)}
+    cities = [{"name": name, "enu": ground_enu(la, lo, 50.0, ref_ecef, ref_basis)}
               for name, la, lo in WORLD_CITIES]
     return lines, cities
 
@@ -1017,16 +1055,16 @@ def contour_to_enu(contour: Optional[Dict[str, Any]], ref_ecef: np.ndarray,
         return None
     curves = []
     for i, c in enumerate(contour.get("curves") or []):
-        pts = [lla_to_enu(p[1], p[0], 6.0, ref_ecef, ref_basis) for p in (c.get("points") or [])]
+        pts = [ground_enu(p[1], p[0], 6.0, ref_ecef, ref_basis) for p in (c.get("points") or [])]
         if len(pts) >= 2:
             curves.append({"label": c.get("label", ""), "color": c.get("color", "#00e5ff"),
                            "fill": i == 0 and len(pts) > 3, "pts": pts})
-    ray_ends = [lla_to_enu(p[1], p[0], 6.0, ref_ecef, ref_basis) for p in (contour.get("ray_ends") or [])]
-    violated = [{"enu": lla_to_enu(v["lat"], v["lon"], 10.0, ref_ecef, ref_basis),
+    ray_ends = [ground_enu(p[1], p[0], 6.0, ref_ecef, ref_basis) for p in (contour.get("ray_ends") or [])]
+    violated = [{"enu": ground_enu(v["lat"], v["lon"], 10.0, ref_ecef, ref_basis),
                  "color": v.get("color", "#ff5252"), "off_axis_deg": v.get("off_axis_deg", 0)}
                 for v in (contour.get("violated") or [])]
     st = contour["station"]
-    st_enu = lla_to_enu(st["lat"], st["lon"], 10.0, ref_ecef, ref_basis)
+    st_enu = ground_enu(st["lat"], st["lon"], 10.0, ref_ecef, ref_basis)
     all_pts = [p for c in curves for p in c["pts"]] + [st_enu]
     radius = max([float(np.linalg.norm(np.subtract(p, st_enu))) for p in all_pts] + [500.0])
     return {"station": {"name": st.get("name", "Station"), "enu": st_enu},
@@ -1038,7 +1076,7 @@ def water_to_enu(warning: Optional[Dict[str, Any]], ref_ecef: np.ndarray,
     if not isinstance(warning, dict):
         return []
     return [{"index": int(s.get("index", i)),
-             "enu": lla_to_enu(s["lat"], s["lon"], 30.0, ref_ecef, ref_basis)}
+             "enu": ground_enu(s["lat"], s["lon"], 30.0, ref_ecef, ref_basis)}
             for i, s in enumerate(warning.get("sites") or [])]
 
 
@@ -1073,17 +1111,17 @@ def _build_osm_and_hydro(terrain_cfg: Optional[Dict[str, Any]], ref_lat: float, 
                 bmax = min(int(terrain_cfg.get("buildings_max") or 1500), 1500)
                 feats = [f for f in (gj.get("features") or []) if float(f.get("h", 0)) >= min_h][:bmax]
                 for f in feats:
-                    ring = [lla_to_enu(pt[1], pt[0], 0.0, ref_ecef, ref_basis) for pt in (f.get("ring") or [])]
+                    ring = [ground_enu(pt[1], pt[0], 0.0, ref_ecef, ref_basis) for pt in (f.get("ring") or [])]
                     if len(ring) >= 3:
                         out["buildings"].append({"id": int(f.get("id", 0)), "h": float(f.get("h", 8.0)),
                                                  "clean": want_roads, "ring": ring})
             if want_trees:
                 for tr in (gj.get("trees") or [])[:1500]:
-                    pos = lla_to_enu(tr[1], tr[0], 0.0, ref_ecef, ref_basis)
+                    pos = ground_enu(tr[1], tr[0], 0.0, ref_ecef, ref_basis)
                     out["trees"].append([pos[0], pos[1], pos[2], max(3.0, float(tr[2] or 8.0))])
             if want_roads:
                 for rw, rpts in (gj.get("roads") or [])[:1500]:
-                    pts = [lla_to_enu(pt[1], pt[0], 0.35, ref_ecef, ref_basis) for pt in rpts]
+                    pts = [ground_enu(pt[1], pt[0], 0.35, ref_ecef, ref_basis) for pt in rpts]
                     if len(pts) >= 2:
                         out["roads"].append({"w": float(rw), "pts": pts})
         except Exception:  # noqa: BLE001 - optional map decoration
@@ -1106,13 +1144,13 @@ def _build_osm_and_hydro(terrain_cfg: Optional[Dict[str, Any]], ref_lat: float, 
                     gtype, coords = g.get("type"), g.get("coordinates") or []
                     lines = [coords] if gtype == "LineString" else (coords if gtype == "MultiLineString" else [])
                     for ln in lines:
-                        pts = [lla_to_enu(c[1], c[0], 0.8, ref_ecef, ref_basis) for c in ln]
+                        pts = [ground_enu(c[1], c[0], 0.8, ref_ecef, ref_basis) for c in ln]
                         if len(pts) >= 2:
                             out["rivers"].append(pts)
                     polys = [coords] if gtype == "Polygon" else (coords if gtype == "MultiPolygon" else [])
                     for poly in polys:
                         if poly and len(poly[0]) >= 3:
-                            pts = [lla_to_enu(c[1], c[0], 0.6, ref_ecef, ref_basis) for c in poly[0]]
+                            pts = [ground_enu(c[1], c[0], 0.6, ref_ecef, ref_basis) for c in poly[0]]
                             out["lakes"].append(pts)
         except Exception:  # noqa: BLE001
             pass
@@ -1358,6 +1396,15 @@ def godot_scene(payload: Dict[str, Any], folder: Path, style=None) -> Dict[str, 
     for sb in system_blocks:
         if sb["kind"] == "earth_station":
             ground_pts.append((sb["victim_enu"][0], sb["victim_enu"][1]))
+        elif sb["kind"] == "space_station":
+            # Frame what lies on the ground: nadir, aim point, earth station and the main (-3 dB) footprint ring.
+            ground_pts.append((sb["nadir_enu"][0], sb["nadir_enu"][1]))
+            ground_pts.append((sb["aim_enu"][0], sb["aim_enu"][1]))
+            if sb.get("es_link"):
+                ground_pts.append((sb["es_link"]["es_enu"][0], sb["es_link"]["es_enu"][1]))
+            for sh in sb.get("shells", []):
+                if sh.get("main"):
+                    ground_pts.extend((p[0], p[1]) for p in sh["ring"][::4])
     for cb in const_blocks:
         for bm in cb["beams"][:60]:
             if bm["ring"]:
@@ -1367,10 +1414,16 @@ def godot_scene(payload: Dict[str, Any], folder: Path, style=None) -> Dict[str, 
     if is_indoor:
         cam_range = max(2.8 * extent, 90.0)
     elif country_block or const_blocks:
-        cam_range = max(2.2 * extent, 80_000.0)
+        # Frame the network itself; the old 80 km floor left a one-site country scene as a dot on the map.
+        cam_range = max(2.2 * extent, 6_000.0)
     else:
         cam_range = max(2.6 * extent, 400.0)
     pitch = -60.0 if extent > 50_000.0 else -45.0
+    sat_pts = [sb["sat_enu"] for sb in system_blocks if sb["kind"] == "space_station"]
+    sat_pts += [s["enu"] for cb in const_blocks for s in cb.get("satellites", [])]
+    if ntn_block and ntn_block.get("sat_enu"):
+        sat_pts.append(ntn_block["sat_enu"])
+    sat_view = satellite_view(sat_pts, extent)
 
     # Sun hour from terrain settings (matches CesiumJS applyRealism)
     terrain_cfg = payload.get("terrain") if isinstance(payload.get("terrain"), dict) else None
@@ -1406,6 +1459,7 @@ def godot_scene(payload: Dict[str, Any], folder: Path, style=None) -> Dict[str, 
         "max_sse": float((terrain_cfg or {}).get("sse") or 3.2) * 2.5 if terrain_cfg else 8.0,
         "sun": {"az_deg": sun_az, "el_deg": sun_el, "hour": sun_hour},
         "camera": camera_pose(lat, lon, alt, cam_range, pitch_deg=pitch),
+        "sat_view": sat_view,
         "models": [m for m in models if m is not None],
         "segments": segments,
         "points": points,

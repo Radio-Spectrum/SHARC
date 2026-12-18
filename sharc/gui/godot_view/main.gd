@@ -14,6 +14,7 @@ const TOKEN_CACHE := "user://cache/ion_session.dat"
 const WGS84_A := 6378137.0
 const WGS84_F := 1.0 / 298.257223563
 const GROUND_LAYER := 1 << 19
+const OBSTACLE_LAYER := 1 << 20   # OSM buildings: block Fresnel zones but are not the ground
 
 const BASEMAPS := {
 	"photo": {"title": "Photorealistic 3D (Google)", "assets": [2275207]},
@@ -121,6 +122,13 @@ const GROUND_PROBE_TOP_M := 9000.0
 var ground_ok := false
 var ground_next_ms := 0
 var ground_tries := 0
+var obst_incomplete := false   # some Fresnel path profile still has samples without tile data
+var obst_cam_xf := Transform3D()
+var obst_still_ms := 0
+var obst_done_ms := 0
+var ground_stable := 0
+var ground_last_meshes := -1
+var ground_bodies: Array = []   # SharcGround colliders, freed when their tile mesh is hidden by a refinement
 var style_next_ms := 0
 var hud_next_ms := 0
 
@@ -260,6 +268,16 @@ func _process(delta: float) -> void:
 	if tileset != null and not ground_ok and Time.get_ticks_msec() >= ground_next_ms:
 		ground_next_ms = Time.get_ticks_msec() + 1000
 		_measure_ground()
+	if ground_ok and obst_incomplete and fresnel_on and cam != null:
+		# Cesium only streams tiles inside the view, so a path profile fills in as the user looks around:
+		# re-sample once the camera has been still for 1.5 s.
+		var xf := cam.global_transform
+		if not xf.is_equal_approx(obst_cam_xf):
+			obst_cam_xf = xf
+			obst_still_ms = Time.get_ticks_msec()
+		elif Time.get_ticks_msec() - obst_still_ms > 1500 and obst_still_ms > obst_done_ms:
+			obst_done_ms = Time.get_ticks_msec()
+			_check_fresnel_obstruction()
 	if hud != null and Time.get_ticks_msec() >= hud_next_ms:
 		hud_next_ms = Time.get_ticks_msec() + 500
 		_update_hud()
@@ -332,6 +350,8 @@ func _set_basemap(mode: String, photo_asset: int = 2275207) -> void:
 	ground_h = 0.0
 	ground_ok = false
 	ground_tries = 0
+	ground_stable = 0
+	ground_last_meshes = -1
 	ground_next_ms = 0
 	_sync_osm_visibility()
 	if overlay != null:
@@ -772,6 +792,8 @@ func _reload_scene(scene_path: String, keep_cam: bool) -> void:
 		ground_h = 0.0
 		ground_ok = false
 		ground_tries = 0
+		ground_stable = 0
+		ground_last_meshes = -1
 		ground_next_ms = 0
 	_set_play(false)
 	for c in overlay.get_children():
@@ -970,6 +992,8 @@ func _set_layer(key: String, on: bool) -> void:
 	layer_state[key] = on
 	if key == "fresnel":
 		fresnel_on = on
+		if on and ground_ok and tileset != null:
+			_check_fresnel_obstruction()
 		if fresnel_group != null:
 			fresnel_group.visible = fresnel_on and orbit_range < 12000.0
 		return
@@ -2330,6 +2354,8 @@ func _tidy_credits() -> void:
 	for c in credit.find_children("*", "Control", true, false):
 		var cc := c as Control
 		r = r.merge(Rect2((cc.global_position - credit.global_position) / maxf(cur, 0.01), cc.size))
+	# Known plugin issue: its DocumentContainer decodes the UTF-8 credits as Latin-1 ("Â©"). It only exposes
+	# set_html and rewrites the HTML itself, so the text cannot be fixed from here.
 	credit.scale = Vector2(s, s)
 	credit.pivot_offset = Vector2.ZERO
 	credit.modulate = Color(1, 1, 1, 0.7)
@@ -2344,6 +2370,43 @@ func _collect_meshes(node: Node, out: Array) -> void:
 		_collect_meshes(c, out)
 
 
+func _add_ground_collider(m: MeshInstance3D) -> void:
+	var body := StaticBody3D.new()
+	body.name = "SharcGround"
+	# With terrain + OSM the buildings tileset is an obstacle, not ground: own layer, so the ground lift ignores it.
+	var ground_ts := basemap == "photo" or _tileset_index(m) == 0
+	body.collision_layer = GROUND_LAYER if ground_ts else OBSTACLE_LAYER
+	body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var tri := m.mesh.create_trimesh_shape()
+	if tri is ConcavePolygonShape3D:
+		# Tile winding is mirrored by the ECEF->Godot axis swap: without this the downward rays hit back faces
+		# and are ignored, so the ground lift never locked on terrain tiles.
+		(tri as ConcavePolygonShape3D).backface_collision = true
+	shape.shape = tri
+	body.add_child(shape)
+	m.add_child(body)
+	ground_bodies.append(body)
+
+
+func _prune_ground_bodies() -> void:
+	## A hidden StaticBody3D still collides. When Cesium refines a tile it hides the coarse parent, so its collider
+	## must go, or the rays keep hitting the first coarse LOD (tens of metres off) and the lift never refines.
+	## remove_child takes the body out of the physics space at once (queue_free alone waits for the frame end).
+	var alive: Array = []
+	for body in ground_bodies:
+		if not is_instance_valid(body):
+			continue
+		var owner_mesh := (body as Node).get_parent() as MeshInstance3D
+		if owner_mesh == null or not owner_mesh.is_visible_in_tree():
+			if owner_mesh != null:
+				owner_mesh.remove_child(body)
+			(body as Node).queue_free()
+			continue
+		alive.append(body)
+	ground_bodies = alive
+
+
 func _measure_ground() -> void:
 	var meshes: Array = []
 	# Photogrammetry is one surface; with terrain + OSM buildings only the terrain (first tileset) is ground.
@@ -2355,6 +2418,7 @@ func _measure_ground() -> void:
 			float(ref_ecef[1]) - float(origin_ecef[1]), float(ref_ecef[2]) - float(origin_ecef[2])))
 	var inv_base := base.affine_inverse()
 	var d_w: Vector3 = (base.basis * Vector3(0, 0, -1)).normalized()
+	_prune_ground_bodies()
 	var built := 0
 	for mi in meshes:
 		var m := mi as MeshInstance3D
@@ -2365,19 +2429,7 @@ func _measure_ground() -> void:
 		var d_l: Vector3 = (inv.basis * d_w).normalized()
 		if not m.get_aabb().grow(180.0).intersects_segment(o_l, o_l + d_l * 2.0 * GROUND_PROBE_TOP_M):
 			continue
-		var body := StaticBody3D.new()
-		body.name = "SharcGround"
-		body.collision_layer = GROUND_LAYER
-		body.collision_mask = 0
-		var shape := CollisionShape3D.new()
-		var tri := m.mesh.create_trimesh_shape()
-		if tri is ConcavePolygonShape3D:
-			# Tile winding is mirrored by the ECEF->Godot axis swap: without this the downward rays hit back faces
-			# and are ignored, so the ground lift never locked on terrain tiles.
-			(tri as ConcavePolygonShape3D).backface_collision = true
-		shape.shape = tri
-		body.add_child(shape)
-		m.add_child(body)
+		_add_ground_collider(m)
 		built += 1
 	var space := get_world_3d().direct_space_state
 	var heights: Array = []
@@ -2393,14 +2445,191 @@ func _measure_ground() -> void:
 		return
 	heights.sort()
 	var h: float = float(heights[int(floor(0.2 * float(heights.size() - 1)))])
-	# Keep refining for a few seconds: the first hits come from coarse parent tiles (tens of metres off).
-	ground_ok = (heights.size() >= 15 and ground_tries >= 8) or ground_tries >= 20
+	# Keep refining while Cesium streams finer tiles: the first hits come from coarse parents (tens of metres off;
+	# photogrammetry settles after ~20 s). Lock once the height and the tile count stop changing for 6 probes.
+	if absf(h - ground_h) <= 0.5 and meshes.size() == ground_last_meshes and heights.size() >= 15:
+		ground_stable += 1
+	else:
+		ground_stable = 0
+	ground_last_meshes = meshes.size()
+	ground_ok = ground_stable >= 6 or ground_tries >= 90
 	if absf(h - ground_h) > 0.25:
 		ground_h = h
 		_place_overlay()
 		if orbit and not street_on:
 			_apply_orbit()   # the orbit pivot sits on the measured ground, not on the ellipsoid
 		print("SHARC ground lift: %.1f m above the reference altitude (%d of 25 rays hit, %d tile meshes)" % [h, heights.size(), meshes.size()])
+	if ground_ok and fresnel_on:
+		_check_fresnel_obstruction()
+
+
+func _tileset_index(n: Node) -> int:
+	while n != null:
+		var i := tilesets.find(n)
+		if i >= 0:
+			return i
+		n = n.get_parent()
+	return -1
+
+
+static func knife_edge_loss_db(nu: float) -> float:
+	## Single knife-edge diffraction loss J(nu), ITU-R P.526-15 eq. (31); 0 dB for nu <= -0.78.
+	if nu <= -0.78:
+		return 0.0
+	return 6.9 + 20.0 * log(sqrt(pow(nu - 0.1, 2.0) + 1.0) + nu - 0.1) / log(10.0)
+
+
+func _check_fresnel_obstruction() -> void:
+	## Path-profile check of every first-Fresnel link against the loaded 3D tiles (terrain, OSM buildings or
+	## photogrammetry). The engine scene is flat, the real ground is not, so each terminal is placed at its engine
+	## height above the ground under it (the usual path-profile convention). Per sample: clearance c = height of the
+	## terminal-to-terminal line above the first surface hit straight below it, perpendicular to the line,
+	## r1 = sqrt(lambda d1 d2 / d). The worst sample gives nu = -sqrt(2) c / r1 and the knife-edge loss J(nu),
+	## ITU-R P.526. Clear when c >= 0.6 r1 everywhere, partial when 0 <= c < 0.6 r1, blocked when c < 0.
+	## Cesium streams tiles for the view only: samples keep the last surface seen, and the check re-runs when the
+	## camera stops, until every profile is complete.
+	if fresnel_group == null or tilesets.is_empty():
+		return
+	var old := fresnel_group.get_node_or_null("Obstruction")
+	if old != null:
+		fresnel_group.remove_child(old)
+		old.queue_free()
+	var marks := Node3D.new()
+	marks.name = "Obstruction"
+	fresnel_group.add_child(marks)
+	var meshes: Array = []
+	for ts in tilesets:   # obstacles: every visible surface, buildings included
+		_collect_meshes(ts, meshes)
+	var base := Transform3D(A * enu_to_ecef, A * Vector3(float(ref_ecef[0]) - float(origin_ecef[0]),
+			float(ref_ecef[1]) - float(origin_ecef[1]), float(ref_ecef[2]) - float(origin_ecef[2])))
+	_prune_ground_bodies()
+	var todo: Array = []   # meshes still without a collider; each gets one the first time a probe ray crosses it
+	for mi in meshes:
+		if not (mi as Node).has_node("SharcGround"):
+			todo.append(mi)
+	var t0 := Time.get_ticks_usec()
+	var probe := {"base": base, "inv_base": base.affine_inverse(), "meshes": todo, "built": 0,
+			"space": get_world_3d().direct_space_state, "down": (base.basis * Vector3(0, 0, -1)).normalized()}
+	obst_incomplete = false
+	for holder in fresnel_group.get_children():
+		if holder == marks or not (holder as Node).has_node("Zone"):
+			continue
+		var zi := (holder as Node).get_node("Zone") as MeshInstance3D
+		var lam: float = float(zi.get_meta("lambda"))
+		var foci: Array = zi.get_meta("foci")
+		var a: Vector3 = foci[0]
+		var b: Vector3 = foci[1]
+		var flat := Vector2(b.x - a.x, b.y - a.y).length()
+		if lam <= 0.0 or flat < 1.0:
+			continue
+		var n_s := clampi(int(flat / 4.0), 24, 96)
+		# prof[0] / prof[n_s]: ground under each terminal; prof[1..n_s-1]: first surface (roofs, trees) on the path.
+		var prof: Array = zi.get_meta("prof") if zi.has_meta("prof") else []
+		var prof_key := "%s@%.1f" % [basemap, ground_h]   # heights are stored relative to the lifted overlay
+		if prof.size() != n_s + 1 or str(zi.get_meta("prof_map", "")) != prof_key:
+			prof = []
+			prof.resize(n_s + 1)
+			prof.fill(NAN)
+		for i in range(0, n_s + 1):
+			var t := float(i) / float(n_s)
+			var p := a.lerp(b, t)
+			var z: float
+			if i == 0 or i == n_s:
+				z = _surface_z(probe, p.x, p.y, GROUND_LAYER, 6.0)
+			else:
+				z = _surface_z(probe, p.x, p.y, GROUND_LAYER | OBSTACLE_LAYER, 0.0)
+			if not is_nan(z):
+				prof[i] = z
+		zi.set_meta("prof", prof)
+		zi.set_meta("prof_map", prof_key)
+		var mat := (zi.mesh as PrimitiveMesh).material as StandardMaterial3D
+		if mat != null:   # a re-run starts from the link colour again
+			var c0: Color = zi.get_meta("rgba")
+			mat.albedo_color = Color(c0.r, c0.g, c0.b, 0.04)
+		var known := 0
+		for i in range(1, n_s):
+			if not is_nan(float(prof[i])):
+				known += 1
+		var complete := known == n_s - 1 and not is_nan(float(prof[0])) and not is_nan(float(prof[n_s]))
+		if not complete:
+			obst_incomplete = true
+		if is_nan(float(prof[0])) or is_nan(float(prof[n_s])) or known == 0:
+			zi.set_meta("obstruction", {"state": "no tile data", "known": known, "samples": n_s - 1})
+			continue
+		var ta := Vector3(a.x, a.y, float(prof[0]) + a.z)   # terminal = local ground + engine antenna height
+		var tb := Vector3(b.x, b.y, float(prof[n_s]) + b.z)
+		var dist := ta.distance_to(tb)
+		var cos_el := Vector2(tb.x - ta.x, tb.y - ta.y).length() / dist
+		var worst_ratio := INF
+		var worst_pt := Vector3.ZERO
+		for i in range(1, n_s):
+			if is_nan(float(prof[i])):
+				continue
+			var t := float(i) / float(n_s)
+			var d1 := t * dist
+			var r1 := sqrt(lam * d1 * (dist - d1) / dist)
+			var ratio := (lerpf(ta.z, tb.z, t) - float(prof[i])) * cos_el / r1
+			if ratio < worst_ratio:
+				worst_ratio = ratio
+				worst_pt = Vector3(lerpf(a.x, b.x, t), lerpf(a.y, b.y, t), float(prof[i]))
+		var nu := -sqrt(2.0) * worst_ratio
+		var loss := knife_edge_loss_db(nu)
+		var state := "clear" if worst_ratio >= 0.6 else ("partially obstructed" if worst_ratio >= 0.0 else "line of sight blocked")
+		if worst_ratio >= 0.6 and not complete:
+			state = "no tile data"   # nothing blocks the part seen so far, but the profile is not complete
+		zi.set_meta("obstruction", {"state": state, "ratio": worst_ratio, "nu": nu, "loss_db": loss,
+				"known": known, "samples": n_s - 1})
+		print("SHARC fresnel obstruction %s: %s, worst clearance %.2f r1, nu %.2f, knife-edge loss %.1f dB, terminals %.1f / %.1f m, %d of %d samples"
+				% [holder.name, state, worst_ratio, nu, loss, ta.z, tb.z, known, n_s - 1])
+		if worst_ratio >= 0.6:
+			continue
+		if mat != null:
+			var tint := Color(1.0, 0.72, 0.18) if worst_ratio >= 0.0 else Color(1.0, 0.25, 0.22)
+			mat.albedo_color = Color(tint.r, tint.g, tint.b, 0.07)
+		var dot := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.2
+		sm.height = 2.4
+		sm.material = _glow_material(Color(1.0, 0.3, 0.25), 0.95)
+		dot.mesh = sm
+		dot.position = worst_pt
+		marks.add_child(dot)
+		marks.add_child(_label3d("Fresnel %s\nclearance %.0f %% of r1, J(nu) %.1f dB" % [state, 100.0 * worst_ratio, loss],
+				worst_pt, Color(1.0, 0.78, 0.6), 13, 18.0))
+	print("SHARC fresnel obstruction check: %.0f ms, %d colliders built, profiles %s" % [
+			(Time.get_ticks_usec() - t0) / 1000.0, int(probe["built"]), "incomplete" if obst_incomplete else "complete"])
+
+
+func _surface_z(probe: Dictionary, x: float, y: float, mask: int, spread: float) -> float:
+	## Height (overlay frame) of the first tile surface straight below (x, y), or NAN where no tile is loaded.
+	## spread > 0 takes the lowest of a 3 x 3 grid, so a terminal next to a wall or under a tree finds the ground.
+	var base: Transform3D = probe["base"]
+	var best := NAN
+	var offs := [0.0] if spread <= 0.0 else [-spread, 0.0, spread]
+	for ox in offs:
+		for oy in offs:
+			var top := Vector3(x + ox, y + oy, GROUND_PROBE_TOP_M)
+			var bot := Vector3(x + ox, y + oy, -GROUND_PROBE_TOP_M)
+			var todo: Array = probe["meshes"]
+			if int(probe["built"]) < 160 and not todo.is_empty():
+				var left: Array = []
+				for mi in todo:
+					var m := mi as MeshInstance3D
+					var inv := m.global_transform.affine_inverse()
+					if int(probe["built"]) < 160 and m.get_aabb().intersects_segment(inv * (base * top), inv * (base * bot)):
+						_add_ground_collider(m)
+						probe["built"] = int(probe["built"]) + 1
+					else:
+						left.append(mi)
+				probe["meshes"] = left
+			var o_w: Vector3 = base * top
+			var q := PhysicsRayQueryParameters3D.create(o_w, o_w + (probe["down"] as Vector3) * 2.0 * GROUND_PROBE_TOP_M, mask)
+			var hit: Dictionary = (probe["space"] as PhysicsDirectSpaceState3D).intersect_ray(q)
+			if hit.is_empty():
+				continue
+			var z: float = ((probe["inv_base"] as Transform3D) * (hit["position"] as Vector3)).z - ground_h
+			best = z if is_nan(best) else minf(best, z)
+	return best
 
 
 # ---------------------------------------------------------------------------------------------- HUD & Environment
@@ -2444,12 +2673,12 @@ func _hud_label(parent: Control, size: int) -> Label:
 
 func _update_hud() -> void:
 	var tiles := tiles_loaded()
-	var line := "SHARC  Â·  Godot 4"
-	line += "  Â·  %s  Â·  %d tiles" % [str(BASEMAPS[basemap]["title"]), tiles] if tileset != null else "  Â·  engine scene only (no ion token)"
+	var line := "SHARC  ·  Godot 4"
+	line += "  ·  %s  ·  %d tiles" % [str(BASEMAPS[basemap]["title"]), tiles] if tileset != null else "  ·  engine scene only (no ion token)"
 	if street_on:
-		line += "\nStreet view (eye %.1f m)  Â·  WASD move, drag look, Shift run, Esc leave" % street_eye
+		line += "\nStreet view (eye %.1f m)  ·  WASD move, drag look, Shift run, Esc leave" % street_eye
 	elif orbit:
-		line += "\n%.0f m  Â·  heading %.0fÂ°  Â·  pitch %.0fÂ°" % [orbit_range, orbit_heading, orbit_pitch]
+		line += "\n%.0f m  ·  heading %.0f°  ·  pitch %.0f°" % [orbit_range, orbit_heading, orbit_pitch]
 	hud.text = line
 	var vp := get_viewport().get_visible_rect().size
 	if specs_panel != null:
@@ -2580,6 +2809,7 @@ func _fresnel(f: Dictionary) -> Node3D:
 	zi.set_meta("lambda", float(f.get("lambda_m", 0.0)))
 	zi.set_meta("dist", float(f.get("dist_m", d)))
 	zi.set_meta("foci", [a, b])
+	zi.set_meta("rgba", color)
 	zi.scale = Vector3(float(f["radius_m"]), half, float(f["radius_m"]))
 	holder.add_child(zi)
 	return holder
@@ -2618,6 +2848,8 @@ func _fresnel_selftest() -> void:
 		checked += 1
 	print("SHARC fresnel selftest: %d zones; centre error %.6f m, axis error %.6f rad, tip error %.6f m (tips lambda/4 beyond the ends), worst path-difference error %.6f of lambda/2" % [checked, worst_centre, worst_axis, worst_tip, worst_path])
 	_set_fresnel_exaggeration(1.0)
+	print("SHARC knife-edge selftest: J(-0.78) %.3f dB, J(0) %.3f dB, J(1) %.3f dB, J(2.4) %.3f dB" % [
+			knife_edge_loss_db(-0.78), knife_edge_loss_db(0.0), knife_edge_loss_db(1.0), knife_edge_loss_db(2.4)])
 
 
 func _set_fresnel_exaggeration(k: float) -> void:
